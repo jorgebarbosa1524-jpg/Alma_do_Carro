@@ -27,16 +27,16 @@ export function createAssistantWidget(ctx) {
 
   function renderCtrl() {
     const on = assistant.enabled;
-    const mic = settings.get('assistant.micEnabled', false);
+    const mic = !!voice.convo;
     const vo = settings.get('assistant.voiceEnabled', true);
     clear(ctrl).append(
-      iconButton(mic ? 'mic' : 'mic-off', mic ? 'Microfone ligado (toque para desligar)' : 'Microfone desligado', () => toggleMic(!mic), { cls: mic ? 'is-on' : '' }),
+      iconButton(mic ? 'mic' : 'mic-off', mic ? 'Microfone ligado: pode falar (toque para desligar)' : 'Microfone desligado (toque para conversar)', () => toggleMic(!mic), { cls: mic ? 'is-on' : '' }),
       iconButton(vo ? 'volume' : 'volume-off', vo ? 'Voz ligada (toque para silenciar)' : 'Voz desligada', () => { settings.set('assistant.voiceEnabled', !vo); if (vo) voice.cancelSpeech(); }, { cls: vo ? 'is-on' : '' }),
       iconButton('power', on ? 'Desligar assistente' : 'Ligar assistente', () => settings.set('assistant.enabled', !on), { cls: on ? 'is-on' : '' }),
       iconButton(expanded ? 'collapse' : 'expand', expanded ? 'Reduzir' : 'Tela cheia', () => setExpanded(!expanded)),
       iconButton('x', 'Fechar janela', () => api.close()),
     );
-    micBtn.hidden = !(on && mic);
+    micBtn.hidden = !on;
     el.classList.toggle('is-off', !on);
     text.disabled = !on;
     sendBtn.disabled = !on;
@@ -51,9 +51,7 @@ export function createAssistantWidget(ctx) {
       toast('Reconhecimento de voz indisponível neste navegador.', 'warn');
       return;
     }
-    settings.set('assistant.micEnabled', v);
-    if (!v) voice.stopListening();
-    else if (settings.get('assistant.listenMode', 'tap') === 'continuous') voice.startListening({ mode: 'continuous' });
+    voice.setConvo(v);
   }
 
   micBtn.addEventListener('click', () => {
@@ -65,7 +63,7 @@ export function createAssistantWidget(ctx) {
     clear(list);
     const msgs = assistant.messages;
     if (!msgs.length) {
-      list.append(h('div', { class: 'asst-welcome' }, h('p', {}, greetingLine(assistant.tone, assistant.driver || 'amigo', assistant.awake), ' Eu sou o ', h('strong', {}, assistant.name), ', a alma deste carro. Respondo com os dados do veículo e, com a IA do Claude ou um backend de IA, também converso sobre qualquer assunto.'), h('small', { class: 'muted' }, 'Sem IA, respondo com falas e dados locais. Dados indisponíveis são sempre informados como tal.')));
+      list.append(h('div', { class: 'asst-welcome' }, h('p', {}, greetingLine(assistant.tone, assistant.driver || 'amigo', assistant.awake), ' Eu sou o ', h('strong', {}, assistant.name), ', a alma deste carro. Respondo com os dados do veículo e, com a IA do Gemini, também converso sobre qualquer assunto.'), h('small', { class: 'muted' }, 'Sem IA, respondo com falas e dados locais. Dados indisponíveis são sempre informados como tal.')));
     }
     for (const m of msgs) {
       list.append(h('div', { class: `msg msg-${m.role}` }, h('div', { class: 'bubble' }, m.text.split('\n').map((l, i) => (i ? [h('br'), l] : l))), m.role === 'assistant' ? h('small', {}, m.auto ? 'Por conta própria' : m.local ? 'Resposta local' : `IA${m.provider ? ` · ${m.provider}` : ''}`) : m.via === 'voice' ? h('small', {}, 'por voz') : null));
@@ -113,6 +111,8 @@ export function createAssistantWidget(ctx) {
     settings.on('change', (p) => { if (p.startsWith('assistant.')) { renderCtrl(); if (open) renderMessages(); } }),
     voice.on('error', (e) => toast(e.message, 'warn')),
     voice.on('listening', (on) => { micBtn.classList.toggle('is-on', on); }),
+    voice.on('convo', () => renderCtrl()),
+    voice.on('convo-timeout', () => toast('Microfone desligado depois de alguns minutos sem conversa.', 'info')),
   );
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open && expanded) setExpanded(false); });
   renderCtrl();

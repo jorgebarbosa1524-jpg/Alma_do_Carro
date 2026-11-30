@@ -92,6 +92,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         Alma.activityVisible = false
+        if (!Alma.carVisible) Alma.web.eval("window.__almaNative&&__almaNative.command('micoff')")
         Alma.web.attachActivity(null)
         if (Alma.activity === this) Alma.activity = null
         super.onStop()

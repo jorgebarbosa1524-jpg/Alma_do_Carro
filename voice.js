@@ -61,6 +61,8 @@ export class VoiceService extends Emitter {
     this.speaking = false;
     this.paused = false;
     this.armedUntil = 0;
+    this.convo = false;
+    this.convoTimer = null;
     this.earlyWake = false;
     this.wakeTimer = null;
     this.lastWakeAt = 0;
@@ -201,7 +203,34 @@ export class VoiceService extends Emitter {
    * Inicia a escuta. mode "tap": uma frase. mode "continuous": fica ouvindo e só reage
    * quando ouve o nome do assistente (palavra de ativação).
    */
+  /**
+   * Modo conversa (botão do microfone): o motorista liga, fala à vontade sem dizer o nome,
+   * e desliga quando quiser. Desliga sozinho após alguns minutos sem ouvir nada, para não
+   * atrapalhar a música. Fora dele o microfone fica livre.
+   */
+  setConvo(on) {
+    on = !!on;
+    clearTimeout(this.convoTimer);
+    if (on === !!this.convo) { if (on) this.#convoIdle(); return; }
+    this.convo = on;
+    if (on) {
+      if (this.listening && !this.continuous) this.stopListening();
+      this.#convoIdle();
+      setTimeout(() => { if (this.convo && !this.listening) this.startListening({ mode: 'continuous' }); }, 150);
+    } else {
+      this.stopListening();
+    }
+    this.emit('convo', on);
+  }
+
+  #convoIdle() {
+    clearTimeout(this.convoTimer);
+    const min = Number(this.getSetting('assistant.convoMinutes', 3)) || 3;
+    this.convoTimer = setTimeout(() => { if (this.convo) { this.setConvo(false); this.emit('convo-timeout'); } }, min * 60000);
+  }
+
   startListening({ mode = 'tap' } = {}) {
+    if (this.convo && mode === 'tap') return true;
     if (!this.sttSupported) {
       this.emit('error', { code: 'UNSUPPORTED', message: 'Reconhecimento de voz indisponível neste navegador.' });
       return false;
@@ -241,6 +270,19 @@ export class VoiceService extends Emitter {
       for (let i = ev.resultIndex; i < ev.results.length; i++) {
         const res = ev.results[i];
         const text = res[0].transcript;
+        if (this.continuous && this.convo) {
+          // Conversa ligada pelo botão: toda frase vale, com ou sem o nome.
+          if (!res.isFinal) continue;
+          const wake = this.getSetting('assistant.name', 'Bolt');
+          const t0 = String(text || '').trim();
+          if (!t0) continue;
+          this.#convoIdle();
+          const c = extractAfterWake(t0, wake);
+          const said = c === null ? t0 : c;
+          if (isBareWake(said)) { this.#emitWake(t0); continue; }
+          this.emit('result', { text: said, final: true, viaWake: true });
+          continue;
+        }
         if (this.continuous) {
           const wake = this.getSetting('assistant.name', 'Bolt');
           if (!res.isFinal) {

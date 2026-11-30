@@ -52,6 +52,12 @@ async function boot() {
   const { db, volatile } = await bootDb();
   const settings = new Settings(db);
   await settings.load();
+  // 1.8.0: o microfone deixa de ficar ouvindo sozinho (cortava o Spotify na multimídia).
+  // Agora ele só liga pelo botão. Quem quiser a escuta pelo nome pode religar nas Configurações.
+  if (!settings.get('assistant.micButtonMigrated', false)) {
+    settings.set('assistant.listenMode', 'tap');
+    settings.set('assistant.micButtonMigrated', true);
+  }
 
   const engine = new VehicleDataEngine();
   const profile = factoryProfile(window);

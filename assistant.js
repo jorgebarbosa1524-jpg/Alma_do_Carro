@@ -281,14 +281,14 @@ export class Assistant extends Emitter {
         }
       }
     }
-    const useAi = this.connectivity.online && this.ai.baseUrl && this.ai.health.ai !== false;
+    const useAi = this.connectivity.online && (this.ai.geminiKey || (this.ai.baseUrl && this.ai.health.ai !== false));
     if (useAi) {
       try {
         const history = this.messages.filter((m) => (m.role === 'user' || m.role === 'assistant') && !m.error).slice(-10).map((m) => ({ role: m.role, content: m.text }));
         const res = await this.ai.ask({
           messages: history,
           context: buildAiContext({ settings: this.settings, engine: ctx.engine, vehicle: ctx.vehicle, alerts: ctx.alerts, dtcs: ctx.dtcs, maintenance: ctx.maintenance }),
-          persona: { name: this.name, personality: this.tone, level: this.settings.get('assistant.level', 'balanced') },
+          persona: { name: this.name, personality: this.tone, level: this.settings.get('assistant.level', 'balanced'), driver: this.settings.get('ai.shareDriverName', true) ? this.driver : '' },
         });
         return { text: res.reply, local: false, provider: res.provider };
       } catch (err) {

@@ -113,6 +113,7 @@ export class StandbyMode extends Emitter {
       this.alerts.on('changed', () => this.#paintAlert()),
       this.alerts.on('raised', (a) => this.#onRaised(a)),
       this.voice.on('listening', () => this.#paintMic()),
+      this.voice.on('convo', () => this.#paintMic()),
       this.settings.on('change', (p) => { if (p.startsWith('assistant.')) this.#paintMic(); }),
     ];
     this.#scheduleIdleAnimations();
@@ -210,41 +211,39 @@ export class StandbyMode extends Emitter {
   }
 
   /* ---------- microfone ---------- */
+  /** Microfone ligado = modo conversa (botão). Desligado = microfone livre para os outros apps. */
   #micOn() {
-    return this.voice.sttSupported && !!this.settings.get('assistant.micEnabled', false) && this.settings.get('assistant.listenMode', 'tap') === 'continuous';
+    return this.voice.sttSupported && !!this.voice.convo;
   }
 
   #paintMic() {
     if (!this.root) return;
     const sup = this.voice.sttSupported;
     const on = this.#micOn();
-    const live = on && this.voice.listening;
+    const live = this.voice.listening;
     this.micBtn.dataset.on = on ? '1' : '0';
     this.micBtn.dataset.live = live ? '1' : '0';
     this.micBtn.disabled = !sup;
     this.micBtn.setAttribute('aria-pressed', String(on));
-    const label = !sup ? 'Voz indisponível neste navegador' : on ? `Escutando: diga “${this.assistant.name}” ou toque aqui para falar` : 'Microfone desligado. Toque para ligar e falar';
+    const label = !sup ? 'Voz indisponível neste aparelho' : on ? 'Microfone ligado: pode falar. Toque para desligar' : 'Microfone desligado. Toque para conversar';
     this.micBtn.setAttribute('aria-label', label);
     this.micBtn.title = label;
     this.micBtn.replaceChildren(ic(on ? 'mic' : 'mic-off', 18));
   }
 
-  /**
-   * Toque no microfone = "pode falar": chama o assistente sem precisar dizer o nome.
-   * (Antes o toque DESLIGAVA o microfone, e o assistente parava de ouvir. Desligar fica nas Configurações.)
-   */
+  /** Botão do microfone: liga e desliga a conversa. */
   #toggleMic() {
     if (!this.voice.sttSupported) return;
-    if (!this.#micOn()) {
-      if (this.settings.get('assistant.listenMode', 'tap') !== 'continuous') this.settings.set('assistant.listenMode', 'continuous');
-      this.settings.set('assistant.micEnabled', true);
-    }
-    if (this.voice.listening && this.voice.continuous) this.voice.emit('wake', { command: '', transcript: '' });
-    else {
-      this.voice.startListening({ mode: 'continuous' });
-      this.#later(() => { if (this.voice.listening) this.voice.emit('wake', { command: '', transcript: '' }); }, 700);
-    }
+    this.voice.setConvo(!this.voice.convo);
     this.#paintMic();
+  }
+
+  /** Um toque no rosto: o Bolt ouve uma pergunta (sem deixar o microfone ligado). */
+  #tapTalk() {
+    if (!this.voice.sttSupported || !this.assistant.enabled) return;
+    if (this.voice.convo || this.voice.listening) return;
+    if (this.voice.speaking) this.voice.cancelSpeech();
+    this.voice.startListening({ mode: 'tap' });
   }
 
   /* ---------- gestos ---------- */
@@ -296,6 +295,10 @@ export class StandbyMode extends Emitter {
       return;
     }
     this.tap = { t: now, x: e.clientX, y: e.clientY };
+    // Toque simples (sem segundo toque logo depois) = falar com o Bolt.
+    clearTimeout(this.tapTimer);
+    const t0 = now;
+    this.tapTimer = setTimeout(() => { if (this.active && this.tap.t === t0) this.#tapTalk(); }, DOUBLE_TAP_MS + 40);
   }
 
   #cancelDrag() {

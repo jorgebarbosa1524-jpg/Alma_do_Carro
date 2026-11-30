@@ -19,6 +19,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.app.PendingIntent
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbManager
+import com.hoho.android.usbserial.driver.UsbSerialDriver
+import com.hoho.android.usbserial.driver.UsbSerialPort
+import com.hoho.android.usbserial.driver.UsbSerialProber
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
@@ -93,6 +99,13 @@ class ObdBridge(private val ctx: Context) {
 
     fun list(mode: String): JSONArray {
         val items = ArrayList<Pair<String, String>>() // nome, endereço
+        // Cabo OBD2 USB ligado: aparece primeiro em qualquer opção e já é escolhido sozinho.
+        val usb = usbItems()
+        if (usb.isNotEmpty() && mode != "wifi") {
+            val arr = JSONArray()
+            usb.forEach { arr.put(JSONObject().put("name", it.first).put("address", it.second)) }
+            return arr
+        }
         when (mode) {
             "spp" -> {
                 needBtPermissions()
@@ -258,12 +271,124 @@ class ObdBridge(private val ctx: Context) {
         // Mesmo sem pareamento, segue: muitos ELM327 aceitam conexão "insegura" sem parear.
     }
 
+    /* ---------------- USB (cabo ELM327 USB) ---------------- */
+
+    private val usbManager: UsbManager? get() = ctx.getSystemService(UsbManager::class.java)
+
+    private fun usbDrivers(): List<UsbSerialDriver> = try {
+        val um = usbManager ?: return emptyList()
+        UsbSerialProber.getDefaultProber().findAllDrivers(um)
+    } catch (e: Throwable) {
+        Log.w(Alma.TAG, "USB: falha ao listar", e); emptyList()
+    }
+
+    private fun usbItems(): List<Pair<String, String>> = usbDrivers().map { d ->
+        val dev = d.device
+        val chip = d.javaClass.simpleName.removeSuffix("SerialDriver").removeSuffix("Driver")
+        "OBD2 USB ($chip)" to "usb:${dev.vendorId}:${dev.productId}"
+    }
+
+    /** Pede ao Android acesso ao cabo USB (uma janela "Permitir"). */
+    private fun ensureUsbPermission(dev: UsbDevice) {
+        val um = usbManager ?: throw IllegalStateException("Este aparelho não tem USB host.")
+        if (um.hasPermission(dev)) return
+        val action = "br.com.almadocarro.USB_PERMISSION"
+        val done = CountDownLatch(1)
+        val rx = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) { if (i.action == action) done.countDown() }
+        }
+        ContextCompat.registerReceiver(ctx, rx, IntentFilter(action), ContextCompat.RECEIVER_NOT_EXPORTED)
+        try {
+            val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+            val pi = PendingIntent.getBroadcast(ctx, 0, Intent(action).setPackage(ctx.packageName), flags)
+            um.requestPermission(dev, pi)
+            done.await(60, TimeUnit.SECONDS)
+        } finally {
+            try { ctx.unregisterReceiver(rx) } catch (_: Throwable) { }
+        }
+        if (!um.hasPermission(dev)) throw IllegalStateException("Acesso ao cabo USB não liberado. Toque em Permitir quando a central perguntar.")
+    }
+
+    private inner class UsbConn(address: String) : Conn {
+        private val port: UsbSerialPort
+        @Volatile private var open = true
+
+        init {
+            val (vid, pid) = address.removePrefix("usb:").split(":").map { it.toIntOrNull() ?: -1 }.let { it.getOrElse(0) { -1 } to it.getOrElse(1) { -1 } }
+            val drv = usbDrivers().firstOrNull { it.device.vendorId == vid && it.device.productId == pid }
+                ?: usbDrivers().firstOrNull()
+                ?: throw IllegalStateException("Cabo OBD2 USB não encontrado. Confira se ele está ligado na central e na tomada do carro.")
+            ensureUsbPermission(drv.device)
+            val conn = usbManager!!.openDevice(drv.device) ?: throw IllegalStateException("Não consegui abrir o cabo USB.")
+            port = drv.ports.first()
+            port.open(conn)
+            // ELM327 USB costuma vir em 38400; alguns em 115200 ou 9600. Testa até ele responder.
+            var ok = false
+            for (baud in prefs.getInt("usb_baud", 38400).let { listOf(it, 38400, 115200, 9600, 57600).distinct() }) {
+                try {
+                    port.setParameters(baud, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
+                    try { port.setDTR(true); port.setRTS(true) } catch (_: Throwable) { }
+                    drain()
+                    port.write("\rATI\r".toByteArray(Charsets.ISO_8859_1), 1000)
+                    val got = readFor(1800)
+                    if (got.contains("ELM", true) || got.contains(">")) {
+                        prefs.edit().putInt("usb_baud", baud).apply(); ok = true; break
+                    }
+                } catch (e: Throwable) {
+                    Log.w(Alma.TAG, "USB: $baud falhou", e)
+                }
+            }
+            if (!ok) {
+                try { port.close() } catch (_: Throwable) { }
+                throw IllegalStateException("O cabo USB não respondeu. Ligue a ignição do carro e confira se é um ELM327 USB.")
+            }
+            Thread({
+                val buf = ByteArray(1024)
+                try {
+                    while (open) {
+                        val n = port.read(buf, 500)
+                        if (n > 0) data(String(buf, 0, n, Charsets.ISO_8859_1))
+                    }
+                } catch (_: Throwable) {
+                }
+                closed(this, "Cabo USB desconectado")
+            }, "alma-obd-usb").apply { isDaemon = true }.start()
+        }
+
+        private fun drain() {
+            val b = ByteArray(256)
+            try { repeat(5) { if (port.read(b, 60) <= 0) return } } catch (_: Throwable) { }
+        }
+
+        private fun readFor(ms: Long): String {
+            val sb = StringBuilder()
+            val b = ByteArray(256)
+            val end = System.currentTimeMillis() + ms
+            while (System.currentTimeMillis() < end) {
+                val n = try { port.read(b, 200) } catch (_: Throwable) { -1 }
+                if (n < 0) break
+                if (n > 0) { sb.append(String(b, 0, n, Charsets.ISO_8859_1)); if (sb.contains(">")) break }
+            }
+            return sb.toString()
+        }
+
+        override fun write(text: String) {
+            port.write(text.toByteArray(Charsets.ISO_8859_1), 2000)
+        }
+
+        override fun close() {
+            open = false
+            try { port.close() } catch (_: Throwable) { }
+        }
+    }
+
     /* ------------------------------------------------------------------ conexão */
 
     fun connect(mode: String, address: String) {
         disconnect()
         val c: Conn = when {
             address.startsWith("tcp:") -> TcpConn(address.removePrefix("tcp:"))
+            address.startsWith("usb:") -> UsbConn(address)
             mode == "spp" -> SppConn(address)
             else -> BleConn(address)
         }

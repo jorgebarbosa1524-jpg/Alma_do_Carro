@@ -55,6 +55,8 @@
         <package android:name="com.google.android.googlequicksearchbox" />
     </queries>
 
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+
     <application
         android:name=".AlmaApp"
         android:allowBackup="true"
@@ -76,6 +78,13 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Cabo OBD2 USB ligado na central: abre o Bolt e já libera o acesso ao cabo. -->
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/usb_obd_filter" />
         </activity>
 
         <service

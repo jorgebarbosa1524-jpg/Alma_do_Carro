@@ -134,7 +134,7 @@
   // Depois de "Bolt" (ou do botão), o painel fica esperando a pergunta: aí a escuta precisa rodar
   // mesmo com música tocando.
   function armedNow() {
-    try { return !!(window.__alma && window.__alma.voice && Date.now() < window.__alma.voice.armedUntil); } catch (e) { return false; }
+    try { return !!(window.__alma && window.__alma.voice && (window.__alma.voice.convo || Date.now() < window.__alma.voice.armedUntil)); } catch (e) { return false; }
   }
 
   function SpeechRecognition() {
@@ -306,6 +306,13 @@
         var v = app.voice;
         if (v.listening && v.continuous) v.emit('wake', { command: '', transcript: '' });
         else { v.stopListening(); setTimeout(function () { v.startListening({ mode: 'tap' }); }, 150); }
+      } else if (name === 'micoff') {
+        // O app saiu da tela: solta o microfone (o Spotify e os outros apps voltam a ter o som).
+        var vv = app.voice;
+        if (vv.convo) vv.setConvo(false);
+        else if (vv.listening && !vv.continuous) vv.stopListening();
+      } else if (name === 'mic') {
+        app.voice.setConvo(!app.voice.convo);
       } else if (name === 'standby' && app.standby) {
         app.standby.toggle();
       } else if (name === 'face' && app.standby) {

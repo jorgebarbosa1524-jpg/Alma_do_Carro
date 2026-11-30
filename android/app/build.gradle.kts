@@ -24,8 +24,8 @@ android {
         applicationId = "br.com.almadocarro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 30
-        versionName = "1.7.8"
+        versionCode = 31
+        versionName = "1.8.0"
     }
 
     signingConfigs {
@@ -95,4 +95,5 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-livedata:2.8.7")
     implementation("androidx.car.app:app:1.7.0")
     implementation("androidx.car.app:app-projected:1.7.0")
+    implementation("com.github.mik3y:usb-serial-for-android:3.8.1")
 }

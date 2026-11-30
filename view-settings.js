@@ -97,7 +97,7 @@ export function mountSettings(root, ctx) {
         }, 4200);
       } }) : h('p', { class: 'muted' }, 'Este navegador não tem síntese de voz. O texto continua aparecendo no painel.'),
       row('Microfone', voice.sttSupported ? 'A permissão do microfone só é pedida no primeiro toque na tela, quando a escuta por nome está ligada.' : 'Reconhecimento de voz indisponível neste navegador.', toggle(s.get('assistant.micEnabled'), (v) => { if (v && !voice.sttSupported) { toast('Reconhecimento de voz indisponível neste navegador.', 'warn'); render(); return; } s.set('assistant.micEnabled', v); if (!v) voice.stopListening(); })),
-      row('Modo de escuta', 'No modo contínuo o assistente só reage quando ouve o nome dele (experimental; no Chrome usa serviço online e consome bateria).', segmented([['tap', 'Toque para falar'], ['continuous', 'Contínuo por nome']], s.get('assistant.listenMode'), (v) => { s.set('assistant.listenMode', v); voice.stopListening(); })),
+      row('Modo de escuta', 'Recomendado: só pelo botão do microfone (ou um toque no rosto do Bolt). “Sempre pelo nome” deixa o microfone ocupado o tempo todo e pode cortar a música.', segmented([['tap', 'Só pelo botão'], ['continuous', 'Sempre pelo nome']], s.get('assistant.listenMode'), (v) => { s.set('assistant.listenMode', v); voice.stopListening(); })),
       row('Modo espera (protetor de tela)', 'Mostra só a cara do Bolt, para não distrair. Sai com dois toques ou deslizando para cima; também dá para dizer “Bolt, modo espera”.', select([['0', 'Desligado'], ['1', 'Após 1 min'], ['2', 'Após 2 min'], ['3', 'Após 3 min'], ['5', 'Após 5 min'], ['10', 'Após 10 min']], String(s.get('standby.autoMinutes', 3)), { on: { change: (e) => s.set('standby.autoMinutes', Number(e.target.value)) } })),
       button({ label: 'Entrar no modo espera agora', icon: 'moon', size: 'sm', onClick: () => ctx.standby?.enter() }),
       button({ label: 'Apagar conversa', icon: 'trash', size: 'sm', kind: 'ghost', onClick: async () => { await ctx.assistant.clearHistory(); toast('Conversa apagada.', 'ok'); } }));
@@ -109,18 +109,20 @@ export function mountSettings(root, ctx) {
     const check = async () => {
       result.textContent = 'Verificando…';
       const hlt = await ctx.ai.check();
-      clear(result).append(badge(hlt.ok ? (hlt.ai ? 'IA disponível' : 'Backend ativo, sem chave de IA') : 'Backend inacessível', hlt.ai ? 'ok' : 'warn'), h('small', {}, ` ${hlt.reason}`));
+      clear(result).append(badge(hlt.ok ? (hlt.ai ? 'IA disponível' : 'Backend ativo, sem chave de IA') : (hlt.provider === 'Gemini' ? 'Gemini com problema' : 'IA não configurada'), hlt.ai ? 'ok' : 'warn'), h('small', {}, ` ${hlt.reason}`));
     };
     const preview = () => {
       const ctxJson = buildAiContext({ settings: s, engine: ctx.engine, vehicle: ctx.garage.active(), alerts: ctx.alerts.list(), dtcs: ctx.currentDtcs(), maintenance: [] });
       modal({ title: 'O que é enviado à IA', icon: 'shield', size: 'md', body: [h('p', {}, 'Este é o contexto que acompanha cada pergunta (além do texto que você escreve). Placa, VIN, nome, localização e histórico de viagens nunca são enviados.'), h('pre', { class: 'json-preview' }, JSON.stringify(ctxJson, null, 2))] });
     };
     return card('IA e privacidade', { iconName: 'shield' },
-      h('p', { class: 'muted' }, 'Dentro do Claude, a conversa usa a IA do Claude automaticamente. Fora dele, uma IA externa precisa de um backend: a chave fica somente lá (variável de ambiente) e o navegador nunca a vê.'),
-      field('URL do backend', input({ value: s.get('ai.backendUrl'), placeholder: 'Vazio = mesmo servidor que entrega este app', on: { change: (e) => { s.set('ai.backendUrl', e.target.value.trim()); } } })),
+      h('p', { class: 'muted' }, 'A conversa usa a IA do Gemini (Google AI Studio). Cole aqui a sua chave da API: ela fica salva só neste aparelho e é enviada apenas para o Google.'),
+      field('Chave da API do Gemini', input({ type: 'password', value: s.get('ai.geminiKey', ''), placeholder: 'Cole a chave do Google AI Studio (começa com AIza…)', autocomplete: 'off', on: { change: (e) => { s.set('ai.geminiKey', e.target.value.trim()); check(); } } })),
+      field('Modelo do Gemini', input({ value: s.get('ai.geminiModel', ''), placeholder: 'Vazio = Flash mais recente (gemini-flash-latest)', on: { change: (e) => { s.set('ai.geminiModel', e.target.value.trim()); } } })),
+      field('URL do backend (opcional, só sem chave do Gemini)', input({ value: s.get('ai.backendUrl'), placeholder: 'Vazio = não usa backend', on: { change: (e) => { s.set('ai.backendUrl', e.target.value.trim()); } } })),
       h('div', { class: 'row-actions' }, button({ label: 'Testar conexão', icon: 'refresh', size: 'sm', onClick: check }), result),
       h('h4', {}, 'O que pode ser enviado'),
-      row('Meu nome (para o carro me chamar pelo nome)', 'Usado apenas na conversa com a IA do Claude, para a alma falar com você pelo nome.', toggle(s.get('ai.shareDriverName'), set('ai.shareDriverName'))),
+      row('Meu nome (para o carro me chamar pelo nome)', 'Usado apenas na conversa com a IA, para a alma falar com você pelo nome.', toggle(s.get('ai.shareDriverName'), set('ai.shareDriverName'))),
       row('Perfil do veículo (marca, modelo, motor)', null, toggle(s.get('ai.shareVehicleProfile'), set('ai.shareVehicleProfile'))),
       row('Dados ao vivo (velocidade, temperatura…)', null, toggle(s.get('ai.shareLiveData'), set('ai.shareLiveData'))),
       row('Códigos de falha (DTC)', null, toggle(s.get('ai.shareDiagnostics'), set('ai.shareDiagnostics'))),

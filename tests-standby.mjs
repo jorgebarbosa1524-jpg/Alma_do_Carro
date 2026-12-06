@@ -154,6 +154,26 @@ test('pedidos de navegação por voz', () => {
   for (const q of ['como está o motor', 'qual a temperatura', 'modo espera', 'faz uma checagem']) assert.equal(matchNav(q), null, q);
 });
 
+test('voz do Gemini: fala, avisa quando termina e cai para a voz do aparelho se falhar', async () => {
+  const env = makeEnv();
+  const spoken = [];
+  env.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
+  env.speechSynthesis = { speaking: false, pending: false, cancel() {}, getVoices: () => [], speak(u) { spoken.push(u.text); setTimeout(() => { u.onstart?.(); u.onend?.(); }, 5); } };
+  const v = new VoiceService({ getSetting: (p, d) => d, env });
+  const states = [];
+  v.on('speaking', (on) => states.push(on));
+  let fail = false;
+  v.extSpeaker = { enabled: () => true, say: async () => { await sleep(10); if (fail) throw new Error('sem internet'); }, stop() {} };
+  v.speak('oi');
+  await sleep(40);
+  assert.deepEqual(states.slice(0, 2), [true, false]);
+  assert.equal(spoken.length, 0, 'falou pela voz do Gemini');
+  fail = true;
+  v.speak('rota recalculada');
+  await sleep(60);
+  assert.deepEqual(spoken, ['rota recalculada'], 'caiu para a voz do aparelho');
+});
+
 test('comandos de voz do modo espera', () => {
   for (const t of ['Bolt modo espera', 'entra em modo de espera', 'protetor de tela', 'só a cara']) assert.equal(matchCommand(t), 'standby', t);
   for (const t of ['sair do modo espera', 'volta pro painel', 'mostrar painel', 'desliga o modo espera', 'tela normal']) assert.equal(matchCommand(t), 'wake', t);

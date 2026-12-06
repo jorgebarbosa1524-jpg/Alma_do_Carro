@@ -172,6 +172,48 @@ export class AiService extends Emitter {
     }
   }
 
+  /**
+   * Voz do Gemini (TTS): devolve o áudio em PCM 16 bits mono (base64) e a taxa de amostragem.
+   * Tenta o modelo de voz mais novo e cai para o anterior se ele não existir na conta.
+   */
+  async tts(text, { voice = 'Kore', timeoutMs = 6000, signal } = {}) {
+    const key = this.geminiKey;
+    if (!key) throw new AiError('KEY', 'Sem chave do Gemini.');
+    const models = [this._ttsModel, ...GEMINI_TTS_MODELS].filter((m, i, a) => m && a.indexOf(m) === i);
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), timeoutMs);
+    const onAbort = () => ctl.abort();
+    signal?.addEventListener('abort', onAbort);
+    try {
+      for (const model of models) {
+        const res = await this.fetch(`${GEMINI_BASE}/models/${model}:generateContent`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: `Say in Brazilian Portuguese, in a natural, friendly in-car assistant tone: ${String(text).slice(0, 900)}` }] }],
+            generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } },
+          }),
+          signal: ctl.signal,
+        });
+        if (res.status === 404) continue;
+        if (!res.ok) throw new AiError(res.status === 429 ? 'RATE_LIMITED' : 'UPSTREAM', `Voz do Gemini: HTTP ${res.status}`);
+        const j = await res.json();
+        const part = (j?.candidates?.[0]?.content?.parts || []).find((p) => p.inlineData?.data);
+        if (!part) throw new AiError('EMPTY', 'Voz do Gemini sem áudio.');
+        this._ttsModel = model;
+        const rate = Number((/rate=(\d+)/.exec(part.inlineData.mimeType || '') || [])[1]) || 24000;
+        return { b64: part.inlineData.data, rate };
+      }
+      throw new AiError('UPSTREAM', 'Nenhum modelo de voz do Gemini disponível nesta chave.');
+    } catch (err) {
+      if (err instanceof AiError) throw err;
+      throw new AiError(err?.name === 'AbortError' ? 'TIMEOUT' : 'NETWORK', 'Voz do Gemini indisponível agora.');
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+    }
+  }
+
   async #pickFlashModel(key, signal) {
     try {
       const res = await this.fetch(`${GEMINI_BASE}/models?pageSize=200`, { headers: { 'x-goog-api-key': key }, signal });
@@ -187,6 +229,18 @@ export class AiService extends Emitter {
 }
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+const GEMINI_TTS_MODELS = ['gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts'];
+/** Vozes prontas do Gemini (as mesmas do AI Studio). */
+export const GEMINI_VOICES = [
+  ['Kore', 'Kore (firme)'], ['Puck', 'Puck (animada)'], ['Charon', 'Charon (informativa)'], ['Fenrir', 'Fenrir (empolgada)'],
+  ['Leda', 'Leda (jovem)'], ['Orus', 'Orus (firme)'], ['Aoede', 'Aoede (leve)'], ['Callirrhoe', 'Callirrhoe (tranquila)'],
+  ['Autonoe', 'Autonoe (clara)'], ['Enceladus', 'Enceladus (sussurrada)'], ['Iapetus', 'Iapetus (nítida)'], ['Umbriel', 'Umbriel (descontraída)'],
+  ['Algieba', 'Algieba (suave)'], ['Despina', 'Despina (macia)'], ['Erinome', 'Erinome (limpa)'], ['Algenib', 'Algenib (rouca)'],
+  ['Rasalgethi', 'Rasalgethi (informativa)'], ['Laomedeia', 'Laomedeia (alegre)'], ['Achernar', 'Achernar (suave)'], ['Alnilam', 'Alnilam (decidida)'],
+  ['Schedar', 'Schedar (equilibrada)'], ['Gacrux', 'Gacrux (madura)'], ['Pulcherrima', 'Pulcherrima (direta)'], ['Achird', 'Achird (amigável)'],
+  ['Zubenelgenubi', 'Zubenelgenubi (casual)'], ['Vindemiatrix', 'Vindemiatrix (gentil)'], ['Sadachbia', 'Sadachbia (viva)'], ['Sadaltager', 'Sadaltager (sábia)'],
+  ['Sulafat', 'Sulafat (calorosa)'],
+];
 // Apelido que o Google mantém apontando para o Flash estável mais recente.
 const GEMINI_DEFAULT_MODEL = 'gemini-flash-latest';
 

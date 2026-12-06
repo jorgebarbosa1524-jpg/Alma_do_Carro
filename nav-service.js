@@ -25,6 +25,13 @@ export function dist(a, b) {
   return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)));
 }
 
+/** Rumo (graus, 0 = norte, sentido horário) de a para b. */
+export function bearing(a, b) {
+  const y = Math.sin(rad(b[1] - a[1])) * Math.cos(rad(b[0]));
+  const x = Math.cos(rad(a[0])) * Math.sin(rad(b[0])) - Math.sin(rad(a[0])) * Math.cos(rad(b[0])) * Math.cos(rad(b[1] - a[1]));
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}
+
 /** Distância de um ponto ao segmento a-b (metros, aproximação plana local). */
 function distToSeg(p, a, b) {
   const k = Math.cos(rad(p[0]));
@@ -192,7 +199,21 @@ export class NavService extends Emitter {
       const dt = (p.timestamp - prev.ts) / 1000;
       if (dt > 0 && dt < 10) speed = (dist([prev.lat, prev.lon], [c.latitude, c.longitude]) / dt) * 3.6;
     }
-    this.pos = { lat: c.latitude, lon: c.longitude, acc: c.accuracy, speed, heading: c.heading, ts: p.timestamp || Date.now() };
+    // Direção: calculada pelo próprio movimento (o "heading" do GPS de algumas centrais vem errado).
+    let heading = prev?.heading ?? null;
+    if (prev) {
+      const moved = dist([prev.lat, prev.lon], [c.latitude, c.longitude]);
+      if (moved > 6) heading = bearing([prev.lat, prev.lon], [c.latitude, c.longitude]);
+    }
+    if (heading == null && Number.isFinite(c.heading) && (speed || 0) > 5) heading = c.heading;
+    // posição anterior só avança quando andou de verdade (evita direção girando parado)
+    if (prev && dist([prev.lat, prev.lon], [c.latitude, c.longitude]) <= 6 && heading === prev.heading) {
+      this.pos = { ...prev, acc: c.accuracy, speed, ts: p.timestamp || Date.now() };
+      this.emit('position', this.pos);
+      if (this.route) this.#progress();
+      return;
+    }
+    this.pos = { lat: c.latitude, lon: c.longitude, acc: c.accuracy, speed, heading, ts: p.timestamp || Date.now() };
     this.emit('position', this.pos);
     if (this.route) this.#progress();
   }

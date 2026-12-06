@@ -133,6 +133,53 @@ async function boot() {
   ctx.assistant = assistant;
   await assistant.load();
 
+  /* ---------- voz do Gemini (opcional) ---------- */
+  // Com a chave do Gemini e internet, o Bolt fala com a voz escolhida do Gemini.
+  // Se demorar mais de alguns segundos ou falhar, fala na hora com a voz do aparelho.
+  {
+    const cache = new Map();
+    let ctlNow = null;
+    let webSrc = null;
+    const playWeb = (b64, rate) => new Promise((res, rej) => {
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        const ac = playWeb.ac || (playWeb.ac = new AC());
+        const bin = atob(b64);
+        const n = bin.length >> 1;
+        const buf = ac.createBuffer(1, n, rate);
+        const ch = buf.getChannelData(0);
+        for (let i = 0; i < n; i++) { let v = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8); if (v >= 32768) v -= 65536; ch[i] = v / 32768; }
+        const src = ac.createBufferSource();
+        src.buffer = buf;
+        src.connect(ac.destination);
+        src.onended = () => res(true);
+        webSrc = src;
+        src.start();
+      } catch (e) { rej(e); }
+    });
+    voice.extSpeaker = {
+      enabled: () => !!settings.get('assistant.geminiVoice', false) && !!ai.geminiKey && connectivity.online,
+      async say(text) {
+        const v = settings.get('assistant.geminiVoiceName', 'Kore') || 'Kore';
+        const k = `${v}|${text}`;
+        let a = cache.get(k);
+        if (!a) {
+          ctlNow?.abort();
+          const ctl = (ctlNow = new AbortController());
+          a = await ai.tts(text, { voice: v, timeoutMs: 4500, signal: ctl.signal });
+          if (text.length <= 160) { cache.set(k, a); if (cache.size > 40) cache.delete(cache.keys().next().value); }
+        }
+        if (window.BoltNative?.playPcm) await window.BoltNative.playPcm(a.b64, a.rate);
+        else await playWeb(a.b64, a.rate);
+      },
+      stop() {
+        ctlNow?.abort();
+        try { window.BoltNative?.stopPcm?.(); } catch { /* ignora */ }
+        try { webSrc?.stop(); } catch { /* ignora */ }
+      },
+    };
+  }
+
   /* ---------- navegação (mapa do Bolt e Waze) ---------- */
   const navSvc = new NavService({
     speak: (t) => voice.speak(t),

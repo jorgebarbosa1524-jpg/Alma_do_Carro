@@ -283,6 +283,8 @@
     write: function (text) { return call('obdWrite', [String(text)]); },
     disconnect: function () { return call('obdDisconnect', []); },
     setListener: function (l) { obdListener = l || null; },
+    playPcm: function (b64, rate) { return call('playPcm', [String(b64), Number(rate) || 24000]); },
+    stopPcm: function () { try { A.stopPcm(); } catch (e) { /* ignora */ } },
     openExternal: function (url) { try { return !!A.openExternal(String(url)); } catch (e) { return false; } },
   };
 

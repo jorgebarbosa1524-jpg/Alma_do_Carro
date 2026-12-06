@@ -129,8 +129,11 @@ export class VoiceService extends Emitter {
    * fora do aceito pelo motor). Aqui: só cancela se houver fala em andamento, guarda a referência,
    * confere se a fala começou e, se não começou ou deu erro, tenta de novo de forma simples.
    */
-  speak(text, { interrupt = true, plain = false } = {}) {
-    if (!this.ttsSupported || !this.getSetting('assistant.voiceEnabled', true) || !this.#canSpeak()) return false;
+  speak(text, { interrupt = true, plain = false, noExt = false } = {}) {
+    if (!this.getSetting('assistant.voiceEnabled', true)) return false;
+    // Voz do Gemini (quando ligada, com internet): se falhar ou demorar, cai na voz do aparelho.
+    if (!plain && !noExt && this.extSpeaker?.enabled?.()) return this.#speakExt(text, interrupt);
+    if (!this.ttsSupported || !this.#canSpeak()) return false;
     const synth = this.env.speechSynthesis;
     const busy = synth.speaking || synth.pending;
     if (interrupt && busy) synth.cancel();
@@ -191,7 +194,37 @@ export class VoiceService extends Emitter {
     return true;
   }
 
+  #speakExt(text, interrupt) {
+    const tok = (this._extTok = (this._extTok || 0) + 1);
+    if (interrupt) {
+      try { this.extSpeaker.stop(); } catch { /* ignora */ }
+      try { this.env.speechSynthesis?.cancel(); } catch { /* ignora */ }
+    }
+    this.speaking = true;
+    this.emit('speaking', true);
+    this.#pause();
+    clearTimeout(this._resumeT);
+    const done = () => {
+      if (tok !== this._extTok) return;
+      this.speaking = false;
+      this.emit('speaking', false);
+      this.#resume();
+    };
+    Promise.resolve()
+      .then(() => this.extSpeaker.say(String(text).slice(0, 900)))
+      .then(done, (err) => {
+        if (tok !== this._extTok) return;
+        this.lastError = err?.message || 'voz-gemini';
+        this.speaking = false;
+        this.emit('speaking', false);
+        this.speak(text, { interrupt: false, noExt: true });
+      });
+    return true;
+  }
+
   cancelSpeech() {
+    this._extTok = (this._extTok || 0) + 1;
+    try { this.extSpeaker?.stop?.(); } catch { /* ignora */ }
     this.env.speechSynthesis?.cancel();
     if (this.speaking) {
       this.speaking = false;

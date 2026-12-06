@@ -1,7 +1,7 @@
 /** Configurações: motorista, aparência, orientação, assistente, IA/privacidade, OBD2, alertas, dados. */
 import { ACCENTS } from './config.js';
 import { PERSONALITIES, LEVELS } from './assistant.js';
-import { buildAiContext } from './ai-service.js';
+import { buildAiContext, GEMINI_VOICES } from './ai-service.js';
 import { Database } from './database.js';
 import { APP } from './config.js';
 import { h, ic, card, badge, button, field, input, select, toggle, segmented, modal, toast, confirmDialog, clear, guardMotion } from './ui.js';
@@ -119,6 +119,15 @@ export function mountSettings(root, ctx) {
       h('p', { class: 'muted' }, 'A conversa usa a IA do Gemini (Google AI Studio). Cole aqui a sua chave da API: ela fica salva só neste aparelho e é enviada apenas para o Google.'),
       field('Chave da API do Gemini', input({ type: 'password', value: s.get('ai.geminiKey', ''), placeholder: 'Cole a chave do Google AI Studio (começa com AIza…)', autocomplete: 'off', on: { change: (e) => { s.set('ai.geminiKey', e.target.value.trim()); check(); } } })),
       field('Modelo do Gemini', input({ value: s.get('ai.geminiModel', ''), placeholder: 'Vazio = Flash mais recente (gemini-flash-latest)', on: { change: (e) => { s.set('ai.geminiModel', e.target.value.trim()); } } })),
+      row('Bolt fala com a voz do Gemini', 'Voz mais natural, a mesma do AI Studio. Precisa de internet e da chave acima; sem internet ele usa a voz do aparelho na hora.', toggle(!!s.get('assistant.geminiVoice', false), (v) => s.set('assistant.geminiVoice', v))),
+      field('Voz do Gemini', select(GEMINI_VOICES.map(([v, l]) => [v, l]), s.get('assistant.geminiVoiceName', 'Kore'), { on: { change: (e) => s.set('assistant.geminiVoiceName', e.target.value) } })),
+      button({ label: 'Ouvir esta voz', icon: 'volume', size: 'sm', onClick: () => {
+        if (!s.get('ai.geminiKey', '')) { toast('Cole a chave do Gemini primeiro.', 'warn'); return; }
+        const was = s.get('assistant.geminiVoice', false);
+        if (!was) s.set('assistant.geminiVoice', true);
+        ctx.voice.speak(`Olá${s.get('driver.name', '') ? `, ${s.get('driver.name', '')}` : ''}! Eu sou o ${s.get('assistant.name', 'Bolt')}, com a voz ${s.get('assistant.geminiVoiceName', 'Kore')} do Gemini.`);
+        if (!was) setTimeout(() => s.set('assistant.geminiVoice', false), 200);
+      } }),
       field('URL do backend (opcional, só sem chave do Gemini)', input({ value: s.get('ai.backendUrl'), placeholder: 'Vazio = não usa backend', on: { change: (e) => { s.set('ai.backendUrl', e.target.value.trim()); } } })),
       h('div', { class: 'row-actions' }, button({ label: 'Testar conexão', icon: 'refresh', size: 'sm', onClick: check }), result),
       h('h4', {}, 'O que pode ser enviado'),

@@ -42,6 +42,18 @@ class JsBridge {
         }
     }
 
+    /** Voz do Gemini: toca o áudio e avisa o JS quando terminar. */
+    @JavascriptInterface
+    fun playPcm(cb: String, b64: String, rate: Int) {
+        Thread({
+            val ok = try { PcmPlayer.play(b64, if (rate in 8000..48000) rate else 24000) } catch (_: Throwable) { false }
+            resolve(cb, true, if (ok) "done" else "stopped")
+        }, "alma-pcm").apply { isDaemon = true }.start()
+    }
+
+    @JavascriptInterface
+    fun stopPcm() = PcmPlayer.stop()
+
     @JavascriptInterface
     fun ttsCancel() {
         Alma.main.post { Alma.tts.cancel() }

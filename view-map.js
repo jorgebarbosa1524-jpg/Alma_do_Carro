@@ -74,12 +74,16 @@ export function mountMap(root, ctx) {
   face.classList.add('mapv-face');
   const faceBtn = h('button', { type: 'button', class: 'mapv-facebtn', 'aria-label': 'Falar com o Bolt', title: 'Toque para falar com o Bolt', on: { click: () => talk() } }, face);
 
-  const recenter = h('button', { type: 'button', class: 'mapv-fab', 'aria-label': 'Centralizar no carro', title: 'Centralizar', hidden: true, on: { click: () => { follow = true; recenter.hidden = true; centerOnCar(true); } } }, ic('pin', 22));
+  const recenter = h('button', { type: 'button', class: 'mapv-fab', 'aria-label': 'Centralizar no carro', title: 'Centralizar', hidden: true, on: { click: () => { follow = true; recenter.hidden = true; applyRotation(); centerOnCar(true); } } }, ic('pin', 22));
   const cancelBtn = h('button', { type: 'button', class: 'mapv-pill mapv-cancel', hidden: true, on: { click: () => nav.cancel() } }, ic('x', 16), 'Encerrar rota');
   const wazeBtn = h('button', { type: 'button', class: 'mapv-pill mapv-waze', hidden: true, on: { click: () => nav.route && nav.openWaze(nav.route.dest) } }, ic('link', 16), 'Abrir no Waze');
+  // Direção do carro para cima (como o Waze) ou norte para cima.
+  const compass = h('button', { type: 'button', class: 'mapv-fab mapv-compass', 'aria-label': 'Direção do mapa', title: 'Direção do mapa', on: { click: () => { settings.set('nav.headingUp', !settings.get('nav.headingUp', true)); applyRotation(); paintCompass(); } } });
+  // Mapa / Satélite.
+  const layerBtn = h('button', { type: 'button', class: 'mapv-fab mapv-layers', 'aria-label': 'Tipo de mapa', title: 'Mapa ou satélite', on: { click: () => { settings.set('nav.layer', settings.get('nav.layer', 'mapa') === 'mapa' ? 'satelite' : 'mapa'); useSource(0); paintLayerBtn(); } } });
   const actions = h('div', { class: 'mapv-actions' }, cancelBtn, wazeBtn);
 
-  const wrap = h('section', { class: 'mapv' }, mapEl, msg, h('div', { class: 'mapv-top' }, form, results, turn), recenter, actions, h('div', { class: 'mapv-bottom' }, faceBtn, stats));
+  const wrap = h('section', { class: 'mapv' }, mapEl, msg, h('div', { class: 'mapv-top' }, form, results, turn), h('div', { class: 'mapv-fabs' }, compass, layerBtn, recenter), actions, h('div', { class: 'mapv-bottom' }, faceBtn, stats));
   clear(root).append(wrap);
 
   /* ---------- mapa ---------- */
@@ -88,32 +92,76 @@ export function mountMap(root, ctx) {
     msg.hidden = true;
     const start = nav.pos ? [nav.pos.lat, nav.pos.lon] : (settings.get('nav.lastCenter', null) || [-15.79, -47.88]);
     map = L.map(mapEl, { zoomControl: false, attributionControl: true, zoomSnap: 0.5 }).setView(start, nav.pos ? 16 : (settings.get('nav.lastCenter', null) ? 14 : 4));
-    // Mapas abertos, sem chave: OpenStreetMap; se falhar, o espelho da OSM França e depois o da Esri.
-    const SOURCES = [
-      ['https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }],
-      ['https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png', { subdomains: 'abc', maxZoom: 19, attribution: '© OpenStreetMap France' }],
-      ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: '© Esri, © OpenStreetMap' }],
-    ];
-    let srcIdx = 0, tileErr = 0, tileOk = 0, layer = null;
-    const useSource = (k) => {
-      if (layer) map.removeLayer(layer);
-      const [url, opt] = SOURCES[k];
-      layer = L.tileLayer(url, { ...opt, crossOrigin: false });
-      layer.on('tileload', () => { tileOk++; });
-      layer.on('tileerror', () => {
-        if (++tileErr >= 6 && tileOk < 3 && srcIdx < SOURCES.length - 1) { tileErr = 0; tileOk = 0; useSource(++srcIdx); }
-      });
-      layer.addTo(map);
-    };
     useSource(0);
-    // Tema escuro: mapa em tons escuros (melhor de noite e combina com o painel).
-    wrap.classList.toggle('mapv-dark', document.documentElement.dataset.theme !== 'light');
-    map.on('dragstart', () => { follow = false; recenter.hidden = false; });
+    applyRotation();
+    map.on('dragstart', () => { follow = false; recenter.hidden = false; applyRotation(); });
     map.on('click', () => { results.hidden = true; });
     if (nav.route) drawRoute(nav.route);
     if (nav.pos) onPos(nav.pos);
     setTimeout(() => map && map.invalidateSize(), 300);
   }).catch((e) => { msg.textContent = `${e.message} Confira a internet.`; });
+
+  /* ---------- camadas: mapa (OpenStreetMap) ou satélite (Esri), sem chave ---------- */
+  const SOURCES = {
+    mapa: [
+      [['https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }]],
+      [['https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png', { subdomains: 'abc', maxZoom: 19, attribution: '© OpenStreetMap France' }]],
+      [['https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: '© Esri · © OpenStreetMap' }]],
+    ],
+    satelite: [
+      [
+        ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, maxNativeZoom: 18, attribution: '© Esri, Maxar, Earthstar' }],
+        ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, maxNativeZoom: 18 }],
+        ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, maxNativeZoom: 18 }],
+      ],
+    ],
+  };
+  let layers = [], srcIdx = 0, tileErr = 0, tileOk = 0;
+  function useSource(k) {
+    if (!map || !window.L) return;
+    const L = window.L;
+    srcIdx = k;
+    tileErr = 0; tileOk = 0;
+    for (const l of layers) map.removeLayer(l);
+    layers = [];
+    const kind = settings.get('nav.layer', 'mapa') === 'satelite' ? 'satelite' : 'mapa';
+    const list = SOURCES[kind];
+    for (const [url, opt] of list[Math.min(k, list.length - 1)]) {
+      const l = L.tileLayer(url, opt);
+      l.on('tileload', () => { tileOk++; });
+      l.on('tileerror', () => {
+        if (++tileErr >= 6 && tileOk < 3 && srcIdx < list.length - 1) useSource(srcIdx + 1);
+      });
+      l.addTo(map);
+      layers.push(l);
+    }
+    wrap.classList.toggle('mapv-dark', kind === 'mapa' && document.documentElement.dataset.theme !== 'light');
+  }
+  function paintLayerBtn() {
+    const sat = settings.get('nav.layer', 'mapa') === 'satelite';
+    clear(layerBtn).append(h('span', { class: 'mapv-fab-txt' }, sat ? 'Mapa' : 'Satélite'));
+  }
+
+  /* ---------- direção: carro para cima ou norte para cima ---------- */
+  let rot = 0;
+  function applyRotation() {
+    const headingUp = settings.get('nav.headingUp', true) && follow;
+    const hd = nav.pos?.heading;
+    const want = headingUp && Number.isFinite(hd) ? -hd : 0;
+    // gira pelo caminho mais curto
+    let d = ((want - rot) % 360 + 540) % 360 - 180;
+    rot += d;
+    if (mapEl.classList.contains('is-rot') !== headingUp) {
+      mapEl.classList.toggle('is-rot', headingUp);
+      if (map) { const c = map.getCenter(); map.invalidateSize(false); map.setView(c, map.getZoom(), { animate: false }); }
+    }
+    mapEl.style.setProperty('--rot', `${rot}deg`);
+    compass.style.setProperty('--rot', `${headingUp ? rot : 0}deg`);
+  }
+  function paintCompass() {
+    const up = settings.get('nav.headingUp', true);
+    clear(compass).append(h('span', { class: 'mapv-needle', 'aria-hidden': 'true' }), h('span', { class: 'mapv-fab-txt' }, up ? 'Carro' : 'Norte'));
+  }
 
   function carIcon(L, heading) {
     return L.divIcon({ className: 'mapv-car', iconSize: [34, 34], iconAnchor: [17, 17], html: `<span style="transform:rotate(${Number.isFinite(heading) ? heading : 0}deg)"><svg viewBox="0 0 24 24" width="34" height="34"><path d="M12 2 20 21l-8-4.5L4 21z" fill="#3EE2FF" stroke="#03141c" stroke-width="1.4" stroke-linejoin="round"/></svg></span>` });
@@ -125,6 +173,7 @@ export function mountMap(root, ctx) {
     const ll = [p.lat, p.lon];
     if (!carMarker) carMarker = L.marker(ll, { icon: carIcon(L, p.heading), interactive: false, keyboard: false, zIndexOffset: 1000 }).addTo(map);
     else { carMarker.setLatLng(ll); carMarker.setIcon(carIcon(L, p.heading)); }
+    applyRotation();
     centerOnCar(false);
     settings.set('nav.lastCenter', [Number(p.lat.toFixed(3)), Number(p.lon.toFixed(3))]);
   }
@@ -230,6 +279,8 @@ export function mountMap(root, ctx) {
   const statT = setInterval(paintStats, 1000);
   paintRoute();
   paintStats();
+  paintCompass();
+  paintLayerBtn();
 
   return {
     destroy() {

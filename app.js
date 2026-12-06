@@ -15,6 +15,8 @@ import { GeoTracker } from './geo.js';
 import { MaintenanceService } from './maintenance.js';
 import { DiagnosticsService } from './diagnostics.js';
 import { AiService } from './ai-service.js';
+import { NavService } from './nav-service.js';
+import { mountMap } from './view-map.js';
 import { VoiceService } from './voice.js';
 import { Assistant } from './assistant.js';
 import { NAV_ITEMS } from './icons.js';
@@ -36,6 +38,7 @@ import { StandbyMode } from './standby.js';
 
 const ROUTES = {
   panel: mountDashboard,
+  map: mountMap,
   garage: mountGarage,
   trips: mountTrips,
   diagnostics: mountDiagnostics,
@@ -43,7 +46,7 @@ const ROUTES = {
   lab: mountLab,
   settings: mountSettings,
 };
-const TITLES = { panel: 'Painel', garage: 'Garagem', trips: 'Viagens', diagnostics: 'Diagnóstico', maintenance: 'Manutenção', lab: 'Laboratório', settings: 'Configurações' };
+const TITLES = { panel: 'Painel', map: 'Mapa', garage: 'Garagem', trips: 'Viagens', diagnostics: 'Diagnóstico', maintenance: 'Manutenção', lab: 'Laboratório', settings: 'Configurações' };
 
 const safe = (fn) => { try { return fn(); } catch { return undefined; } };
 
@@ -129,6 +132,44 @@ async function boot() {
   });
   ctx.assistant = assistant;
   await assistant.load();
+
+  /* ---------- navegação (mapa do Bolt e Waze) ---------- */
+  const navSvc = new NavService({
+    speak: (t) => voice.speak(t),
+    getSetting,
+    openExternal: (url) => {
+      try { if (window.BoltNative?.openExternal) return !!window.BoltNative.openExternal(url); } catch { /* segue */ }
+      try { window.open(url, '_blank'); return true; } catch { return false; }
+    },
+  });
+  ctx.nav = navSvc;
+  // Pedidos falados: "me leva para…", "abre no Waze para…", "cancela a rota", "quanto falta".
+  assistant.navigate = async (nv) => {
+    if (nv.kind === 'cancel') return navSvc.cancel({ silent: true }) ? 'Rota cancelada.' : 'Não tem nenhuma rota ativa.';
+    if (nv.kind === 'status') return navSvc.statusText();
+    if (nv.kind === 'map') {
+      if (nv.app === 'waze') { navSvc.openWaze(navSvc.route?.dest || null); return 'Abrindo o Waze.'; }
+      ctx.standby?.exit?.();
+      ctx.navigate('map');
+      return 'Abrindo o mapa. Para onde vamos?';
+    }
+    if (nv.app === 'waze') {
+      // tenta achar o lugar para mandar a coordenada certa; se não achar, manda o texto pro Waze buscar
+      let dest = nv.dest;
+      try { const list = await navSvc.search(nv.dest); if (list[0]) dest = list[0]; } catch { /* usa o texto */ }
+      navSvc.openWaze(dest);
+      return `Abrindo o Waze para ${typeof dest === 'string' ? dest : dest.title}.`;
+    }
+    ctx.standby?.exit?.();
+    ctx.navigate('map');
+    navSvc.startGps();
+    try {
+      const d = await navSvc.goTo(nv.dest);
+      return `Rota para ${d.title} pronta.`;
+    } catch (e) {
+      return e.message;
+    }
+  };
 
   /* ---------- aparência e orientação ---------- */
   const mq = window.matchMedia('(prefers-color-scheme: light)');

@@ -95,6 +95,7 @@ export const ICONS = {
 
 export const NAV_ITEMS = [
   { id: 'panel', label: 'Painel', icon: 'panel' },
+  { id: 'map', label: 'Mapa', icon: 'pin' },
   { id: 'garage', label: 'Garagem', icon: 'garage' },
   { id: 'trips', label: 'Viagens', icon: 'trips' },
   { id: 'diagnostics', label: 'Diagnóstico', icon: 'diagnostics' },

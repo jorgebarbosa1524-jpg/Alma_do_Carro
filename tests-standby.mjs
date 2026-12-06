@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { VoiceService, extractAfterWake, isBareWake } from './voice.js';
 import { matchCommand } from './assistant.js';
+import { matchNav } from './nav-service.js';
 
 const tests = [];
 const test = (n, f) => tests.push({ n, f });
@@ -142,6 +143,15 @@ test('toque no rosto (uma pergunta) ouve uma frase sem o nome', async () => {
   env.push('como está o motor', true);
   await sleep(30);
   assert.deepEqual(log, ['como está o motor']);
+});
+
+test('pedidos de navegação por voz', () => {
+  assert.deepEqual(matchNav('me leva para a rodoviária'), { kind: 'go', dest: 'rodoviaria', app: 'bolt' });
+  assert.deepEqual(matchNav('abre o Waze para o shopping Iguatemi'), { kind: 'go', dest: 'shopping iguatemi', app: 'waze' });
+  assert.equal(matchNav('cancela a rota').kind, 'cancel');
+  assert.equal(matchNav('quanto falta').kind, 'status');
+  assert.equal(matchNav('abre o mapa').kind, 'map');
+  for (const q of ['como está o motor', 'qual a temperatura', 'modo espera', 'faz uma checagem']) assert.equal(matchNav(q), null, q);
 });
 
 test('comandos de voz do modo espera', () => {

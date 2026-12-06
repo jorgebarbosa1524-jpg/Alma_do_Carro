@@ -88,11 +88,16 @@ class MainActivity : AppCompatActivity() {
         Alma.activity = this
         Alma.activityVisible = true
         Alma.web.attachActivity(container)
+        // Voltou para o Bolt: some a bolinha.
+        Bubble.armed = false
+        Bubble.hide()
     }
 
     override fun onStop() {
         Alma.activityVisible = false
         if (!Alma.carVisible) Alma.web.eval("window.__almaNative&&__almaNative.command('micoff')")
+        // Saiu para o Waze aberto pelo Bolt: a bolinha fica por cima para falar com ele.
+        if (Bubble.armed && !Alma.carConnected) Bubble.show()
         Alma.web.attachActivity(null)
         if (Alma.activity === this) Alma.activity = null
         super.onStop()

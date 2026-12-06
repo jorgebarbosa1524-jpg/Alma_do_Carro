@@ -395,7 +395,7 @@ export function createBoltServer({ env = process.env, rootDir = HERE, fetchFn = 
         'X-Content-Type-Options': 'nosniff',
         'Referrer-Policy': 'no-referrer',
         'Permissions-Policy': 'bluetooth=(self), microphone=(self), geolocation=(self), camera=()',
-        ...(ext === '.html' ? { 'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src *; object-src 'none'; base-uri 'self'; frame-ancestors 'none'" } : {}),
+        ...(ext === '.html' ? { 'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src *; object-src 'none'; base-uri 'self'; frame-ancestors 'none'" } : {}),
       });
       if (req.method === 'HEAD') return res.end();
       fs.createReadStream(file).pipe(res);

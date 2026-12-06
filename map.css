@@ -1,0 +1,62 @@
+/* Tela "Mapa" do Bolt */
+.app-view[data-route="map"] { padding: 0 !important; overflow: hidden; position: relative; }
+.mapv { position: relative; width: 100%; height: 100%; min-height: calc(100vh - 120px); background: #0b1118; overflow: hidden; }
+.mapv-map { position: absolute; inset: 0; z-index: 0; background: #0b1118; }
+.mapv-msg { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-2, #9fb0c0); font-size: 15px; z-index: 1; pointer-events: none; }
+
+.mapv-top { position: absolute; top: 10px; left: 10px; right: 10px; z-index: 5; display: flex; flex-direction: column; gap: 8px; max-width: 560px; pointer-events: none; }
+.mapv-top > * { pointer-events: auto; }
+.mapv-search { display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 12px; border-radius: 16px; background: rgba(10, 16, 24, .92); border: 1px solid rgba(62, 226, 255, .25); box-shadow: 0 6px 24px rgba(0, 0, 0, .45); color: #3EE2FF; }
+.mapv-q { flex: 1; min-width: 0; height: 40px; border: 0; outline: 0; background: transparent; color: #e8f4ff; font-size: 16px; }
+.mapv-q::placeholder { color: #7e90a2; }
+.mapv-ibtn { display: grid; place-items: center; width: 42px; height: 42px; border: 0; border-radius: 12px; background: rgba(62, 226, 255, .12); color: #3EE2FF; cursor: pointer; }
+.mapv-ibtn:active { background: rgba(62, 226, 255, .3); }
+
+.mapv-results { list-style: none; margin: 0; padding: 4px; border-radius: 14px; background: rgba(10, 16, 24, .96); border: 1px solid rgba(255, 255, 255, .08); max-height: 46vh; overflow: auto; box-shadow: 0 8px 28px rgba(0, 0, 0, .5); }
+.mapv-r { display: flex; align-items: stretch; gap: 6px; padding: 4px; border-bottom: 1px solid rgba(255, 255, 255, .06); }
+.mapv-r:last-child { border-bottom: 0; }
+.mapv-r-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px; border: 0; border-radius: 10px; background: transparent; color: #e8f4ff; text-align: left; cursor: pointer; }
+.mapv-r-main strong { font-size: 15px; }
+.mapv-r-main small { color: #8a9bab; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.mapv-r-go, .mapv-r-waze { min-width: 58px; border: 0; border-radius: 10px; font-weight: 700; font-size: 14px; cursor: pointer; }
+.mapv-r-go { background: #3EE2FF; color: #03141c; }
+.mapv-r-waze { background: rgba(51, 204, 255, .14); color: #8fe6ff; }
+.mapv-r-info { padding: 12px; color: #9fb0c0; }
+
+.mapv-turn { display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-radius: 16px; background: linear-gradient(135deg, #0e6e8a, #0a4a63); color: #fff; box-shadow: 0 8px 26px rgba(0, 0, 0, .5); }
+.mapv-turn.is-off { background: linear-gradient(135deg, #8a5a0e, #63400a); }
+.mapv-turn-ico { display: grid; place-items: center; width: 54px; height: 54px; flex: none; }
+.mapv-turn-body { display: flex; flex-direction: column; min-width: 0; }
+.mapv-turn-dist { font-size: 28px; line-height: 1.05; font-weight: 800; letter-spacing: -.01em; }
+.mapv-turn-text { font-size: 16px; opacity: .95; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+
+.mapv-fab { position: absolute; right: 14px; bottom: 112px; z-index: 5; display: grid; place-items: center; width: 52px; height: 52px; border: 0; border-radius: 50%; background: rgba(10, 16, 24, .92); color: #3EE2FF; box-shadow: 0 6px 20px rgba(0, 0, 0, .5); cursor: pointer; }
+.mapv-actions { position: absolute; right: 12px; top: 12px; z-index: 5; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
+.mapv-pill { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px; border: 0; border-radius: 20px; font-weight: 700; font-size: 14px; cursor: pointer; box-shadow: 0 6px 20px rgba(0, 0, 0, .45); }
+.mapv-cancel { background: rgba(196, 18, 42, .92); color: #fff; }
+.mapv-waze { background: rgba(10, 16, 24, .92); color: #8fe6ff; border: 1px solid rgba(143, 230, 255, .3); }
+
+.mapv-bottom { position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 5; display: flex; align-items: flex-end; gap: 10px; pointer-events: none; }
+.mapv-bottom > * { pointer-events: auto; }
+.mapv-facebtn { flex: none; padding: 4px; border: 0; border-radius: 22px; background: rgba(10, 16, 24, .85); box-shadow: 0 6px 20px rgba(0, 0, 0, .5); cursor: pointer; }
+.mapv-face { display: block; }
+.mapv-stats { display: flex; gap: 4px; padding: 6px; border-radius: 16px; background: rgba(10, 16, 24, .9); box-shadow: 0 6px 20px rgba(0, 0, 0, .45); }
+.mapv-stat { display: flex; flex-direction: column; min-width: 86px; padding: 4px 10px; border-right: 1px solid rgba(255, 255, 255, .07); }
+.mapv-stat:last-child { border-right: 0; }
+.mapv-stat small { color: #7e90a2; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+.mapv-stat span { color: #e8f4ff; font-size: 22px; font-weight: 800; line-height: 1.1; }
+.mapv-stat em { font-style: normal; font-size: 12px; font-weight: 600; color: #8a9bab; margin-left: 3px; }
+.mapv-eta small:last-child { text-transform: none; letter-spacing: 0; font-size: 12px; color: #8fe6ff; }
+
+.mapv-car, .mapv-dest { background: transparent; border: 0; }
+.mapv-car span { display: block; transition: transform .4s; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .6)); }
+.leaflet-container { font: inherit; background: #0b1118; }
+.leaflet-control-attribution { background: rgba(10, 16, 24, .6) !important; color: #7e90a2 !important; font-size: 10px !important; }
+.leaflet-control-attribution a { color: #8fe6ff !important; }
+
+@media (max-width: 720px) {
+  .mapv-stat { min-width: 64px; padding: 4px 6px; }
+  .mapv-stat span { font-size: 18px; }
+  .mapv-turn-dist { font-size: 24px; }
+}
+

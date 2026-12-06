@@ -68,12 +68,12 @@ object Alma {
     }
 
     /** Alguém disse "Bolt": dá prioridade de áudio e, se possível, traz o Bolt para a frente. */
-    fun onWakeHeard() {
+    fun onWakeHeard(bringToFront: Boolean = true) {
         main.post {
             focus.acquire(FocusManager.LISTEN, 12_000)
             if (carConnected && !carVisible) {
                 CarNotifier.notify(app, "Bolt", "Pode falar, estou ouvindo.", false)
-            } else if (!carConnected && !activityVisible && Settings.canDrawOverlays(app)) {
+            } else if (bringToFront && !Bubble.armed && !carConnected && !activityVisible && Settings.canDrawOverlays(app)) {
                 bringToFront(app)
             }
         }

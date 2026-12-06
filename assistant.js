@@ -6,6 +6,7 @@ import { Emitter } from './events.js';
 import { uid } from './utils.js';
 import { answerLocally } from './assistant-local.js';
 import { buildAiContext } from './ai-service.js';
+import { matchNav } from './nav-service.js';
 import { matchCheck } from './voice-checkup.js';
 import { isSoulTone, soulReply, soulFallback, buildSoulPrompt, cleanReply, telemetryText, liveValues, getBrain, resetBrain, feelReply } from './alma-soul.js';
 
@@ -201,6 +202,21 @@ export class Assistant extends Emitter {
       this.emit('command', { name: cmd });
       if (cmd === 'standby') this.#speak(text);
       return { text, local: true };
+    }
+    // Navegação: "me leva para…", "abre no Waze para…", "cancela a rota", "quanto falta".
+    const nv = this.navigate ? matchNav(q) : null;
+    if (nv) {
+      this.busy = true;
+      this.#setTransient('thinking');
+      if (nv.kind === 'go') this.#speak(nv.app === 'waze' ? `Procurando ${nv.dest} para o Waze.` : `Procurando ${nv.dest}.`);
+      let t;
+      try { t = await this.navigate(nv); } catch (e) { t = e?.message || 'Não consegui abrir a navegação.'; } finally { this.busy = false; }
+      this.#push('assistant', t, { local: true, soul: true });
+      this.#setTransient(null);
+      await this.#persist();
+      // a própria rota já fala o resumo; aqui só fala o que não for repetido
+      if (!(nv.kind === 'go' && nv.app !== 'waze' && /pronta\.$/.test(t))) this.#speak(t);
+      return { text: t, local: true };
     }
     // Checagens pelo OBD2 ("faz uma checagem", "tem alguma falha?", "checa a bateria"...).
     const ck = this.checkup ? matchCheck(q) : null;

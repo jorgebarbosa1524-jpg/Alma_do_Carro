@@ -20,6 +20,28 @@ class JsBridge {
         Alma.main.post { Alma.tts.speak(id, text, lang, voiceName, rate, pitch, volume) }
     }
 
+    /** Abre um link em outro app (ex.: Waze com a rota). Liga a bolinha do Bolt por cima. */
+    @JavascriptInterface
+    fun openExternal(url: String): Boolean {
+        val ctx = Alma.activity ?: Alma.app
+        return try {
+            val uri = android.net.Uri.parse(url)
+            val waze = url.contains("waze.com") || url.startsWith("waze:")
+            var intent = android.content.Intent(android.content.Intent.ACTION_VIEW, uri).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (waze) {
+                // Waze instalado: abre direto nele; senão vai pela loja / navegador.
+                val has = try { ctx.packageManager.getPackageInfo("com.waze", 0); true } catch (_: Throwable) { false }
+                if (has) intent.setPackage("com.waze")
+                else intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=com.waze")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                Bubble.armed = has
+            }
+            Alma.main.post { try { ctx.startActivity(intent) } catch (e: Throwable) { android.util.Log.w(Alma.TAG, "Não abriu $url", e) } }
+            true
+        } catch (e: Throwable) {
+            false
+        }
+    }
+
     @JavascriptInterface
     fun ttsCancel() {
         Alma.main.post { Alma.tts.cancel() }

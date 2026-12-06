@@ -1,0 +1,235 @@
+/**
+ * Tela "Mapa": mapa aberto (OpenStreetMap), busca de endereço, rota com curvas faladas,
+ * rosto do Bolt no canto e faixa com velocidade, temperatura e combustível.
+ * O Leaflet só é carregado quando esta tela abre (deixa o app leve na central).
+ */
+import { h, ic, clear } from './ui.js';
+import { createMascot } from './mascot.js';
+import { fmtDist, fmtDur, maneuverText, maneuverIcon } from './nav-service.js';
+
+let leafletP = null;
+function ensureLeaflet() {
+  if (window.L) return Promise.resolve(window.L);
+  if (leafletP) return leafletP;
+  leafletP = new Promise((res, rej) => {
+    if (!document.querySelector('link[href="leaflet.css"]')) document.head.append(h('link', { rel: 'stylesheet', href: 'leaflet.css' }));
+    const s = document.createElement('script');
+    s.src = 'leaflet.js';
+    s.onload = () => res(window.L);
+    s.onerror = () => { leafletP = null; rej(new Error('Não foi possível carregar o mapa.')); };
+    document.head.append(s);
+  });
+  return leafletP;
+}
+
+/** Setas das manobras (desenho próprio). */
+const ARROWS = {
+  straight: '<path d="M12 21V5M6 11l6-6 6 6"/>',
+  left: '<path d="M17 21v-7a4 4 0 0 0-4-4H5M10 5 5 10l5 5"/>',
+  right: '<path d="M7 21v-7a4 4 0 0 1 4-4h8M14 5l5 5-5 5"/>',
+  'slight-left': '<path d="M15 21v-6L7 7M7 13V7h6"/>',
+  'slight-right': '<path d="M9 21v-6l8-8M17 13V7h-6"/>',
+  uturn: '<path d="M8 21V9a4 4 0 0 1 8 0v6M12 12l4 4 4-4"/>',
+  roundabout: '<circle cx="12" cy="9" r="4"/><path d="M12 13v8M16 9h4M17.5 6.5l2.5-2.5"/>',
+  flag: '<path d="M6 21V4M6 4h11l-2 4 2 4H6"/>',
+};
+const arrowSvg = (name, size = 44) => {
+  const el = document.createElement('span');
+  el.className = 'mv-arrow';
+  el.innerHTML = `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${ARROWS[name] || ARROWS.straight}</svg>`;
+  return el;
+};
+
+export function mountMap(root, ctx) {
+  const { nav, engine, assistant, settings, voice } = ctx;
+  const cleanups = [];
+  let map = null, carMarker = null, routeLine = null, destMarker = null;
+  let follow = true;
+  let destroyed = false;
+
+  /* ---------- montagem ---------- */
+  const mapEl = h('div', { class: 'mapv-map', role: 'application', 'aria-label': 'Mapa' });
+  const msg = h('div', { class: 'mapv-msg' }, 'Carregando o mapa…');
+
+  const input = h('input', { type: 'search', class: 'mapv-q', placeholder: 'Para onde vamos? (endereço, lugar, cidade)', enterkeyhint: 'search', autocomplete: 'off' });
+  const results = h('ul', { class: 'mapv-results', hidden: true });
+  const micBtn = h('button', { type: 'button', class: 'mapv-ibtn', 'aria-label': 'Falar o destino', title: 'Falar o destino', on: { click: () => talk() } }, ic('mic', 20));
+  const goBtn = h('button', { type: 'submit', class: 'mapv-ibtn', 'aria-label': 'Buscar', title: 'Buscar' }, ic('send', 20));
+  const form = h('form', { class: 'mapv-search', on: { submit: (e) => { e.preventDefault(); doSearch(input.value); } } }, ic('pin', 18), input, goBtn, micBtn);
+
+  const turnArrow = h('span', { class: 'mapv-turn-ico' });
+  const turnDist = h('strong', { class: 'mapv-turn-dist' });
+  const turnText = h('span', { class: 'mapv-turn-text' });
+  const turn = h('div', { class: 'mapv-turn', hidden: true }, turnArrow, h('div', { class: 'mapv-turn-body' }, turnDist, turnText));
+
+  const vSpeed = h('strong', {}, '—');
+  const vTemp = h('strong', {}, '—');
+  const vFuel = h('strong', {}, '—');
+  const vEta = h('strong', {}, '—');
+  const vRest = h('small', {}, '');
+  const stat = (label, el, unit = '') => h('div', { class: 'mapv-stat' }, h('small', {}, label), h('span', {}, el, unit ? h('em', {}, unit) : null));
+  const stats = h('div', { class: 'mapv-stats' }, stat('Velocidade', vSpeed, 'km/h'), stat('Motor', vTemp, '°C'), stat('Combustível', vFuel, '%'), h('div', { class: 'mapv-stat mapv-eta' }, h('small', {}, 'Chegada'), h('span', {}, vEta), vRest));
+
+  const face = createMascot({ size: 84, state: assistant.state });
+  face.classList.add('mapv-face');
+  const faceBtn = h('button', { type: 'button', class: 'mapv-facebtn', 'aria-label': 'Falar com o Bolt', title: 'Toque para falar com o Bolt', on: { click: () => talk() } }, face);
+
+  const recenter = h('button', { type: 'button', class: 'mapv-fab', 'aria-label': 'Centralizar no carro', title: 'Centralizar', hidden: true, on: { click: () => { follow = true; recenter.hidden = true; centerOnCar(true); } } }, ic('pin', 22));
+  const cancelBtn = h('button', { type: 'button', class: 'mapv-pill mapv-cancel', hidden: true, on: { click: () => nav.cancel() } }, ic('x', 16), 'Encerrar rota');
+  const wazeBtn = h('button', { type: 'button', class: 'mapv-pill mapv-waze', hidden: true, on: { click: () => nav.route && nav.openWaze(nav.route.dest) } }, ic('link', 16), 'Abrir no Waze');
+  const actions = h('div', { class: 'mapv-actions' }, cancelBtn, wazeBtn);
+
+  const wrap = h('section', { class: 'mapv' }, mapEl, msg, h('div', { class: 'mapv-top' }, form, results, turn), recenter, actions, h('div', { class: 'mapv-bottom' }, faceBtn, stats));
+  clear(root).append(wrap);
+
+  /* ---------- mapa ---------- */
+  ensureLeaflet().then((L) => {
+    if (destroyed) return;
+    msg.hidden = true;
+    const start = nav.pos ? [nav.pos.lat, nav.pos.lon] : (settings.get('nav.lastCenter', null) || [-15.79, -47.88]);
+    map = L.map(mapEl, { zoomControl: false, attributionControl: true, zoomSnap: 0.5 }).setView(start, nav.pos ? 16 : (settings.get('nav.lastCenter', null) ? 14 : 4));
+    const light = document.documentElement.dataset.theme === 'light';
+    const carto = L.tileLayer(`https://{s}.basemaps.cartocdn.com/${light ? 'rastertiles/voyager' : 'dark_all'}/{z}/{x}/{y}{r}.png`, {
+      subdomains: 'abcd', maxZoom: 19, attribution: '© OpenStreetMap · © CARTO',
+    });
+    let tileErr = 0;
+    carto.on('tileerror', () => {
+      if (++tileErr === 6 && map) {
+        map.removeLayer(carto);
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+      }
+    });
+    carto.addTo(map);
+    map.on('dragstart', () => { follow = false; recenter.hidden = false; });
+    map.on('click', () => { results.hidden = true; });
+    if (nav.route) drawRoute(nav.route);
+    if (nav.pos) onPos(nav.pos);
+    setTimeout(() => map && map.invalidateSize(), 300);
+  }).catch((e) => { msg.textContent = `${e.message} Confira a internet.`; });
+
+  function carIcon(L, heading) {
+    return L.divIcon({ className: 'mapv-car', iconSize: [34, 34], iconAnchor: [17, 17], html: `<span style="transform:rotate(${Number.isFinite(heading) ? heading : 0}deg)"><svg viewBox="0 0 24 24" width="34" height="34"><path d="M12 2 20 21l-8-4.5L4 21z" fill="#3EE2FF" stroke="#03141c" stroke-width="1.4" stroke-linejoin="round"/></svg></span>` });
+  }
+
+  function onPos(p) {
+    if (!map || !window.L) return;
+    const L = window.L;
+    const ll = [p.lat, p.lon];
+    if (!carMarker) carMarker = L.marker(ll, { icon: carIcon(L, p.heading), interactive: false, keyboard: false, zIndexOffset: 1000 }).addTo(map);
+    else { carMarker.setLatLng(ll); carMarker.setIcon(carIcon(L, p.heading)); }
+    centerOnCar(false);
+    settings.set('nav.lastCenter', [Number(p.lat.toFixed(3)), Number(p.lon.toFixed(3))]);
+  }
+
+  function centerOnCar(force) {
+    if (!map || !nav.pos || (!follow && !force)) return;
+    const z = nav.route ? ((nav.pos.speed || 0) > 80 ? 15.5 : 17) : Math.max(map.getZoom(), 15);
+    map.setView([nav.pos.lat, nav.pos.lon], force ? z : (nav.route ? z : map.getZoom()), { animate: true });
+  }
+
+  function drawRoute(r) {
+    if (!map || !window.L) return;
+    const L = window.L;
+    routeLine?.remove(); destMarker?.remove();
+    routeLine = null; destMarker = null;
+    if (!r) return;
+    routeLine = L.polyline(r.coords, { color: '#3EE2FF', weight: 8, opacity: 0.9, lineCap: 'round', lineJoin: 'round' }).addTo(map);
+    destMarker = L.marker([r.dest.lat, r.dest.lon], { icon: L.divIcon({ className: 'mapv-dest', iconSize: [30, 30], iconAnchor: [15, 28], html: '<svg viewBox="0 0 24 24" width="30" height="30"><path d="M12 22s7-7.2 7-12.5A7 7 0 0 0 5 9.5C5 14.8 12 22 12 22z" fill="#FF4756" stroke="#fff" stroke-width="1.3"/><circle cx="12" cy="9.5" r="2.6" fill="#fff"/></svg>' }) }).addTo(map);
+    if (nav.pos) { follow = true; centerOnCar(true); } else map.fitBounds(routeLine.getBounds(), { padding: [60, 60] });
+  }
+
+  /* ---------- painel de rota ---------- */
+  function paintRoute() {
+    const on = !!nav.route;
+    turn.hidden = !on;
+    cancelBtn.hidden = !on;
+    wazeBtn.hidden = !on;
+    if (!on) { vEta.textContent = '—'; vRest.textContent = ''; }
+  }
+
+  function paintProgress(pr) {
+    if (!pr) return;
+    clear(turnArrow).append(arrowSvg(maneuverIcon(pr.step)));
+    turnDist.textContent = fmtDist(pr.distance);
+    const t = maneuverText(pr.step);
+    turnText.textContent = t.charAt(0).toUpperCase() + t.slice(1);
+    turn.classList.toggle('is-off', !!pr.offRoute);
+    if (pr.remaining) {
+      const eta = new Date(Date.now() + pr.remaining.duration * 1000);
+      vEta.textContent = `${eta.getHours()}:${String(eta.getMinutes()).padStart(2, '0')}`;
+      vRest.textContent = `${fmtDist(pr.remaining.distance)} · ${fmtDur(pr.remaining.duration)}`;
+    }
+  }
+
+  function paintStats() {
+    const sp = engine.value('speed') ?? (nav.pos?.speed != null ? nav.pos.speed : null);
+    vSpeed.textContent = sp == null ? '—' : String(Math.round(sp));
+    const tc = engine.value('coolantTemp');
+    vTemp.textContent = tc == null ? '—' : String(Math.round(tc));
+    const fl = engine.value('fuelLevel');
+    vFuel.textContent = fl == null ? '—' : String(Math.round(fl));
+  }
+
+  /* ---------- busca ---------- */
+  async function doSearch(q) {
+    q = String(q || '').trim();
+    if (!q) return;
+    input.blur();
+    clear(results).append(h('li', { class: 'mapv-r-info' }, 'Procurando…'));
+    results.hidden = false;
+    try {
+      const list = await nav.search(q);
+      clear(results);
+      if (!list.length) { results.append(h('li', { class: 'mapv-r-info' }, `Não encontrei "${q}".`)); return; }
+      for (const r of list) {
+        results.append(h('li', { class: 'mapv-r' },
+          h('button', { type: 'button', class: 'mapv-r-main', on: { click: () => start(r) } },
+            h('strong', {}, r.title), h('small', {}, [r.sub, r.d != null ? fmtDist(r.d) : ''].filter(Boolean).join(' · '))),
+          h('button', { type: 'button', class: 'mapv-r-go', on: { click: () => start(r) } }, 'Ir'),
+          h('button', { type: 'button', class: 'mapv-r-waze', title: 'Abrir no Waze', on: { click: () => { results.hidden = true; nav.openWaze(r); } } }, 'Waze')));
+      }
+    } catch (e) {
+      clear(results).append(h('li', { class: 'mapv-r-info' }, `Erro na busca: ${e.message}. Confira a internet.`));
+    }
+  }
+
+  async function start(dest) {
+    results.hidden = true;
+    input.value = dest.title;
+    try {
+      await nav.routeTo(dest);
+    } catch (e) {
+      nav.say(e.message);
+    }
+  }
+
+  function talk() {
+    if (!voice.sttSupported) return;
+    if (voice.speaking) voice.cancelSpeech();
+    if (!voice.convo && !voice.listening) voice.startListening({ mode: 'tap' });
+  }
+
+  /* ---------- eventos ---------- */
+  nav.startGps();
+  cleanups.push(
+    nav.on('position', onPos),
+    nav.on('route', (r) => { drawRoute(r); paintRoute(); }),
+    nav.on('progress', (pr) => { paintProgress(pr); centerOnCar(false); }),
+    nav.on('gps-error', (m) => { if (!nav.pos) { msg.hidden = false; msg.textContent = m; } }),
+    assistant.on('state', (s) => face.setState(s)),
+    engine.on('update', paintStats),
+  );
+  const statT = setInterval(paintStats, 1000);
+  paintRoute();
+  paintStats();
+
+  return {
+    destroy() {
+      destroyed = true;
+      clearInterval(statT);
+      for (const off of cleanups) try { off?.(); } catch { /* ignora */ }
+      try { map?.remove(); } catch { /* ignora */ }
+      map = null;
+    },
+  };
+}

@@ -24,8 +24,8 @@ android {
         applicationId = "br.com.almadocarro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 32
-        versionName = "1.8.1"
+        versionCode = 33
+        versionName = "1.9.0"
     }
 
     signingConfigs {

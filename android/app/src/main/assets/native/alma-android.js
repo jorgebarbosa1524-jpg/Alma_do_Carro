@@ -349,6 +349,10 @@
     if (!a || !a.assistant || !a.voice || !a.settings || !a.alerts) return;
     clearInterval(waitT);
     app = a;
+    // Abre direto na tela cheia do Bolt (rosto do Jeep), como no Android Auto.
+    try {
+      if (a.standby && a.settings.get('standby.openOnStart', true)) setTimeout(function () { try { if (!a.standby.active) a.standby.enter(); } catch (e) { /* ignora */ } }, 900);
+    } catch (e) { /* ignora */ }
     // No navegador a escuta pelo nome só começa depois de um toque; no app ela já começa sozinha.
     setTimeout(maybeListen, 1200);
     watchMicSettings(a);

@@ -283,6 +283,11 @@ export class Assistant extends Emitter {
     }
     const useAi = this.connectivity.online && (this.ai.geminiKey || (this.ai.baseUrl && this.ai.health.ai !== false));
     if (useAi) {
+      // Perguntas do carro que o Bolt já sabe responder: resposta na hora, sem esperar a internet.
+      const quick = this.#localIfKnown(q, ctx, soul, sc);
+      if (quick) return quick;
+      // Se a IA demorar, avisa que está pensando (no carro, silêncio parece travamento).
+      const waitT = setTimeout(() => { if (this.busy) this.#speak(this.tone === 'debochado' ? 'Peraí, deixa eu pensar.' : 'Um instante.'); }, 1800);
       try {
         const history = this.messages.filter((m) => (m.role === 'user' || m.role === 'assistant') && !m.error).slice(-10).map((m) => ({ role: m.role, content: m.text }));
         const res = await this.ai.ask({
@@ -294,9 +299,22 @@ export class Assistant extends Emitter {
       } catch (err) {
         const local = this.#local(q, ctx, soul, sc);
         return { ...local, text: `${local.text}\n\n(IA indisponível: ${err.message} Resposta local.)`, fallbackReason: err.code };
+      } finally {
+        clearTimeout(waitT);
       }
     }
     return this.#local(q, ctx, soul, sc);
+  }
+
+  #localIfKnown(q, ctx, soul, sc) {
+    try {
+      const r = answerLocally(q, this.#localCtx(ctx));
+      if (r && !r.unhandled) {
+        if (soul) { const t = soulReply(q, sc); if (t) return { text: t, local: true }; }
+        return r;
+      }
+    } catch { /* segue para a IA */ }
+    return null;
   }
 
   #local(q, ctx, soul, sc) {

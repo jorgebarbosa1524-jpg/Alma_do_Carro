@@ -99,11 +99,16 @@ class ObdBridge(private val ctx: Context) {
 
     fun list(mode: String): JSONArray {
         val items = ArrayList<Pair<String, String>>() // nome, endereço
-        // Cabo OBD2 USB ligado: aparece primeiro em qualquer opção e já é escolhido sozinho.
-        val usb = usbItems()
-        if (usb.isNotEmpty() && mode != "wifi") {
+        // Cabo OBD2 USB ligado: entra na lista (na 1ª vez o motorista confirma qual é; depois é automático).
+        val usb = if (mode != "wifi") usbItems() else emptyList()
+        val lastUsb = prefs.getString("last_$mode", null)?.takeIf { it.startsWith("usb:") }
+        usb.firstOrNull { it.second == lastUsb }?.let { hit ->
+            return JSONArray().put(JSONObject().put("name", hit.first).put("address", hit.second))
+        }
+        if (usb.isNotEmpty()) {
+            val pick = askUser(usb) ?: throw IllegalStateException("Seleção cancelada.")
             val arr = JSONArray()
-            usb.forEach { arr.put(JSONObject().put("name", it.first).put("address", it.second)) }
+            pick.forEach { arr.put(JSONObject().put("name", it.first).put("address", it.second)) }
             return arr
         }
         when (mode) {
@@ -282,10 +287,15 @@ class ObdBridge(private val ctx: Context) {
         Log.w(Alma.TAG, "USB: falha ao listar", e); emptyList()
     }
 
-    private fun usbItems(): List<Pair<String, String>> = usbDrivers().map { d ->
+    // Só os chips dos cabos ELM327 USB (CH340, FTDI, PL2303, CP210x): não mexe em GPS, modem
+    // e outros aparelhos USB internos da central.
+    private val USB_OBD_VIDS = setOf(0x1A86, 0x0403, 0x067B, 0x10C4)
+
+    private fun usbItems(): List<Pair<String, String>> = usbDrivers().filter { it.device.vendorId in USB_OBD_VIDS }.map { d ->
         val dev = d.device
         val chip = d.javaClass.simpleName.removeSuffix("SerialDriver").removeSuffix("Driver")
-        "OBD2 USB ($chip)" to "usb:${dev.vendorId}:${dev.productId}"
+        val prod = try { dev.productName?.trim() } catch (_: Throwable) { null }
+        "Cabo USB${if (!prod.isNullOrBlank()) ": $prod" else ""} ($chip)" to "usb:${dev.vendorId}:${dev.productId}"
     }
 
     /** Pede ao Android acesso ao cabo USB (uma janela "Permitir"). */
@@ -316,7 +326,6 @@ class ObdBridge(private val ctx: Context) {
         init {
             val (vid, pid) = address.removePrefix("usb:").split(":").map { it.toIntOrNull() ?: -1 }.let { it.getOrElse(0) { -1 } to it.getOrElse(1) { -1 } }
             val drv = usbDrivers().firstOrNull { it.device.vendorId == vid && it.device.productId == pid }
-                ?: usbDrivers().firstOrNull()
                 ?: throw IllegalStateException("Cabo OBD2 USB não encontrado. Confira se ele está ligado na central e na tomada do carro.")
             ensureUsbPermission(drv.device)
             val conn = usbManager!!.openDevice(drv.device) ?: throw IllegalStateException("Não consegui abrir o cabo USB.")

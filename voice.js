@@ -333,7 +333,10 @@ export class VoiceService extends Emitter {
         aborted: '',
       };
       const message = map[ev.error] ?? `Erro de voz: ${ev.error}`;
-      if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(ev.error)) this.wantListening = false;
+      if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(ev.error)) {
+        this.wantListening = false;
+        if (this.convo) { this.convo = false; clearTimeout(this.convoTimer); this.emit('convo', false); }
+      }
       if (message) this.emit('error', { code: ev.error, message });
     };
     rec.onend = () => {

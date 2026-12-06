@@ -112,6 +112,38 @@ test('dois chamados seguidos em menos de 1,5 s respondem uma vez só', async () 
   v.stopListening();
 });
 
+test('botão do microfone (conversa): liga, ouve sem o nome e desliga', async () => {
+  const env = makeEnv();
+  const v = new VoiceService({ getSetting: (p, d) => d, env });
+  const log = [];
+  v.on('wake', (e) => log.push(['wake', e.command]));
+  v.on('result', (e) => log.push(['result', e.text]));
+  v.setConvo(true);
+  await sleep(250);
+  assert.ok(v.listening, 'deveria estar ouvindo depois de ligar o botão');
+  env.push('qual a temperatura do motor', true);
+  await sleep(30);
+  assert.deepEqual(log, [['result', 'qual a temperatura do motor']]);
+  env.push('Bolt como está a bateria', true);
+  await sleep(30);
+  assert.deepEqual(log.at(-1), ['result', 'como esta a bateria']);
+  v.setConvo(false);
+  await sleep(50);
+  assert.ok(!v.listening && !v.wantListening, 'desligou o microfone');
+});
+
+test('toque no rosto (uma pergunta) ouve uma frase sem o nome', async () => {
+  const env = makeEnv();
+  const v = new VoiceService({ getSetting: (p, d) => d, env });
+  const log = [];
+  v.on('result', (e) => log.push(e.text));
+  v.startListening({ mode: 'tap' });
+  await sleep(20);
+  env.push('como está o motor', true);
+  await sleep(30);
+  assert.deepEqual(log, ['como está o motor']);
+});
+
 test('comandos de voz do modo espera', () => {
   for (const t of ['Bolt modo espera', 'entra em modo de espera', 'protetor de tela', 'só a cara']) assert.equal(matchCommand(t), 'standby', t);
   for (const t of ['sair do modo espera', 'volta pro painel', 'mostrar painel', 'desliga o modo espera', 'tela normal']) assert.equal(matchCommand(t), 'wake', t);

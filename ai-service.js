@@ -81,7 +81,7 @@ export class AiService extends Emitter {
       const contents = [];
       for (const m of normalizeMessages(payload.messages)) contents.push({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] });
       if (!contents.length) throw new AiError('EMPTY', 'Nenhuma pergunta para enviar.');
-      const r = await this.#gemini({ system: buildSystemPrompt(payload.persona, payload.context), contents, timeoutMs: Number(this.getSetting('ai.timeoutMs', 25000)) });
+      const r = await this.#gemini({ system: buildSystemPrompt(payload.persona, payload.context), contents, timeoutMs: Number(this.getSetting('ai.timeoutMs', 15000)) });
       return { reply: r.text, provider: 'Gemini', model: r.model };
     }
     const base = this.baseUrl;
@@ -129,18 +129,23 @@ export class AiService extends Emitter {
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), timeoutMs);
     this._ctl = ctl;
-    const call = (m) => this.fetch(`${GEMINI_BASE}/models/${encodeURIComponent(m)}:generateContent`, {
+    // Sem "pensamento" longo: no carro a resposta precisa vir rápido.
+    const call = (m, fast = this._noThinkCfg !== false) => this.fetch(`${GEMINI_BASE}/models/${encodeURIComponent(m)}:generateContent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: system }] },
         contents,
-        generationConfig: { temperature: 0.7, maxOutputTokens: 2048 },
+        generationConfig: { temperature: 0.7, maxOutputTokens: 2048, ...(fast ? { thinkingConfig: { thinkingBudget: 0 } } : {}) },
       }),
       signal: ctl.signal,
     });
     try {
       let res = await call(model);
+      if (res.status === 400 && this._noThinkCfg !== false) {
+        const peek = await res.clone().json().catch(() => ({}));
+        if (/thinking/i.test(peek?.error?.message || '')) { this._noThinkCfg = false; res = await call(model, false); }
+      }
       if (res.status === 404) {
         const alt = await this.#pickFlashModel(key, ctl.signal);
         if (alt && alt !== model) { model = alt; this._geminiAuto = alt; res = await call(model); }

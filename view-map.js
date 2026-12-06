@@ -88,18 +88,26 @@ export function mountMap(root, ctx) {
     msg.hidden = true;
     const start = nav.pos ? [nav.pos.lat, nav.pos.lon] : (settings.get('nav.lastCenter', null) || [-15.79, -47.88]);
     map = L.map(mapEl, { zoomControl: false, attributionControl: true, zoomSnap: 0.5 }).setView(start, nav.pos ? 16 : (settings.get('nav.lastCenter', null) ? 14 : 4));
-    const light = document.documentElement.dataset.theme === 'light';
-    const carto = L.tileLayer(`https://{s}.basemaps.cartocdn.com/${light ? 'rastertiles/voyager' : 'dark_all'}/{z}/{x}/{y}{r}.png`, {
-      subdomains: 'abcd', maxZoom: 19, attribution: '© OpenStreetMap · © CARTO',
-    });
-    let tileErr = 0;
-    carto.on('tileerror', () => {
-      if (++tileErr === 6 && map) {
-        map.removeLayer(carto);
-        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
-      }
-    });
-    carto.addTo(map);
+    // Mapas abertos, sem chave: OpenStreetMap; se falhar, o espelho da OSM França e depois o da Esri.
+    const SOURCES = [
+      ['https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }],
+      ['https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png', { subdomains: 'abc', maxZoom: 19, attribution: '© OpenStreetMap France' }],
+      ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: '© Esri, © OpenStreetMap' }],
+    ];
+    let srcIdx = 0, tileErr = 0, tileOk = 0, layer = null;
+    const useSource = (k) => {
+      if (layer) map.removeLayer(layer);
+      const [url, opt] = SOURCES[k];
+      layer = L.tileLayer(url, { ...opt, crossOrigin: false });
+      layer.on('tileload', () => { tileOk++; });
+      layer.on('tileerror', () => {
+        if (++tileErr >= 6 && tileOk < 3 && srcIdx < SOURCES.length - 1) { tileErr = 0; tileOk = 0; useSource(++srcIdx); }
+      });
+      layer.addTo(map);
+    };
+    useSource(0);
+    // Tema escuro: mapa em tons escuros (melhor de noite e combina com o painel).
+    wrap.classList.toggle('mapv-dark', document.documentElement.dataset.theme !== 'light');
     map.on('dragstart', () => { follow = false; recenter.hidden = false; });
     map.on('click', () => { results.hidden = true; });
     if (nav.route) drawRoute(nav.route);

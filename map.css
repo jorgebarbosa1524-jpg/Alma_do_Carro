@@ -60,3 +60,6 @@
   .mapv-turn-dist { font-size: 24px; }
 }
 
+
+/* mapa escuro (as ruas do OpenStreetMap invertidas para tons escuros) */
+.mapv-dark .leaflet-tile-pane { filter: invert(1) hue-rotate(185deg) brightness(.95) contrast(.9) saturate(.6); }

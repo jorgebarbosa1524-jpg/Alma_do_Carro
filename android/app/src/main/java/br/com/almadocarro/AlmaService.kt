@@ -60,6 +60,7 @@ class AlmaService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            Alma.quit()
             Alma.beep.unmuteNow()
             Alma.beep.ensureMediaAudible()
             Alma.obd.disconnect()

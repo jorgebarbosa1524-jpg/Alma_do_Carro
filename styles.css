@@ -530,3 +530,8 @@ select.input { appearance: none; padding-right: 30px; background-image: linear-g
 .vehicle-photo { display: block; width: 100%; max-height: 190px; object-fit: cover; border-radius: 12px; }
 .look-preview .vehicle-photo { max-width: 360px; max-height: 220px; }
 .photo-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 4px 0 14px; }
+
+/* botão Encerrar (app Android) */
+.quit-btn { width: auto !important; padding: 0 10px; gap: 6px; display: inline-flex; align-items: center; }
+.quit-btn .quit-lbl { font-size: 13px; font-weight: 600; }
+.quit-btn.is-armed { background: rgba(196, 18, 42, .9) !important; color: #fff !important; border-radius: 12px; }

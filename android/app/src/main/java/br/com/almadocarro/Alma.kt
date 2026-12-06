@@ -79,6 +79,25 @@ object Alma {
         }
     }
 
+    /**
+     * Botão "Encerrar": para tudo de verdade (voz, microfone, GPS, OBD, bolinha, serviço)
+     * e fecha o app. Na próxima vez que abrir, o Bolt começa do zero.
+     */
+    fun quit() {
+        main.post {
+            try { web.eval("try{__alma.nav&&__alma.nav.cancel({silent:true});__alma.nav&&__alma.nav.stopGps();__alma.voice.setConvo&&__alma.voice.setConvo(false);__alma.voice.stopListening();__alma.voice.cancelSpeech()}catch(e){}") } catch (_: Throwable) { }
+            try { PcmPlayer.stop() } catch (_: Throwable) { }
+            try { tts.cancel() } catch (_: Throwable) { }
+            try { beep.unmuteNow(); beep.ensureMediaAudible() } catch (_: Throwable) { }
+            try { Bubble.armed = false; Bubble.hide() } catch (_: Throwable) { }
+            Thread { try { obd.disconnect() } catch (_: Throwable) { } }.start()
+            try { app.stopService(Intent(app, AlmaService::class.java)) } catch (_: Throwable) { }
+            try { (activity)?.finishAndRemoveTask() } catch (_: Throwable) { }
+            // encerra o processo (o painel web parava de rodar só assim: GPS e falas param na hora)
+            main.postDelayed({ android.os.Process.killProcess(android.os.Process.myPid()) }, 900)
+        }
+    }
+
     fun bringToFront(ctx: Context) {
         try {
             ctx.startActivity(

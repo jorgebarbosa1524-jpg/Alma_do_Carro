@@ -54,6 +54,10 @@ class JsBridge {
     @JavascriptInterface
     fun stopPcm() = PcmPlayer.stop()
 
+    /** Botão "Encerrar" do painel. */
+    @JavascriptInterface
+    fun quitApp() = Alma.quit()
+
     @JavascriptInterface
     fun ttsCancel() {
         Alma.main.post { Alma.tts.cancel() }

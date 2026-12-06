@@ -20,7 +20,7 @@ import { mountMap } from './view-map.js';
 import { VoiceService } from './voice.js';
 import { Assistant } from './assistant.js';
 import { NAV_ITEMS } from './icons.js';
-import { h, ic, iconButton, badge, modal, toast, clear } from './ui.js';
+import { h, ic, iconButton, badge, modal, toast, clear, quitButton } from './ui.js';
 import { createMascot, setMascotAvatar, setMascotEmotion } from './mascot.js';
 import { runCheck } from './voice-checkup.js';
 import { carFaceFor } from './vehicle-catalog.js';
@@ -252,7 +252,7 @@ async function boot() {
   const gear = h('button', { type: 'button', class: 'icon-btn icon-btn-ghost gear', 'aria-label': 'Configurações', on: { click: () => ctx.navigate('settings') } }, ic('settings', 20));
   const header = h('header', { class: 'app-header' },
     h('a', { class: 'brand', href: '#/panel', 'aria-label': 'Alma do Carro — Painel' }, h('img', { src: 'bolt-icon.svg', alt: '', width: 28, height: 28 }), h('strong', {}, 'ALMA DO CARRO')),
-    vehicleLabel, h('span', { class: 'hd-spacer' }), srcPill, netPill, obdBtn, bell, gear);
+    vehicleLabel, h('span', { class: 'hd-spacer' }), srcPill, netPill, obdBtn, bell, gear, quitButton());
   const simStrip = h('div', { class: 'sim-strip', hidden: true, role: 'status' }, ic('lab', 14), h('span', {}, 'SIMULAÇÃO — dados fictícios do Laboratório'));
   const view = h('main', { class: 'app-view', id: 'view', tabindex: '-1' });
 

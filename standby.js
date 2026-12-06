@@ -7,7 +7,7 @@
  * Não cria dados novos: usa assistant, voice, alerts e settings já existentes.
  */
 import { Emitter } from './events.js';
-import { h, ic } from './ui.js';
+import { h, ic, quitButton } from './ui.js';
 import { createMascot, MASCOT_LABELS } from './mascot.js';
 
 const DOUBLE_TAP_MS = 380;
@@ -81,7 +81,7 @@ export class StandbyMode extends Emitter {
 
     this.root = h('div', { class: 'standby', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Modo espera do Bolt', hidden: true },
       h('div', { class: 'sb-bg', 'aria-hidden': 'true' }),
-      this.state, this.micBtn, this.exitBtn, this.faceBox, this.micFlash, this.caption, this.alertChip,
+      this.state, this.micBtn, h('div', { class: 'sb-topleft' }, this.exitBtn, quitButton('sb-exit sb-quit')), this.faceBox, this.micFlash, this.caption, this.alertChip,
       h('div', { class: 'sb-bar' }, this.hint));
     document.body.append(this.root);
 

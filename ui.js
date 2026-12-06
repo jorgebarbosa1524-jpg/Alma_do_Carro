@@ -242,3 +242,21 @@ export function guardMotion(ctx) {
   }
   return true;
 }
+
+/**
+ * Botão "Encerrar o app" (só no app Android). Primeiro toque arma (fica vermelho),
+ * segundo toque em até 3 s encerra: evita fechar sem querer com o carro andando.
+ */
+export function quitButton(cls = 'icon-btn icon-btn-ghost quit-btn') {
+  if (!globalThis.BoltNative?.quit) return null;
+  let armedT = null;
+  const label = h('span', { class: 'quit-lbl' }, 'Encerrar');
+  const b = h('button', { type: 'button', class: cls, 'aria-label': 'Encerrar o Alma do Carro', title: 'Encerrar o app (para voz, GPS e microfone)', on: { click: (e) => {
+    e.stopPropagation();
+    if (b.classList.contains('is-armed')) { clearTimeout(armedT); label.textContent = 'Encerrando…'; globalThis.BoltNative.quit(); return; }
+    b.classList.add('is-armed');
+    label.textContent = 'Toque de novo';
+    armedT = setTimeout(() => { b.classList.remove('is-armed'); label.textContent = 'Encerrar'; }, 3000);
+  } } }, ic('power', 20), label);
+  return b;
+}

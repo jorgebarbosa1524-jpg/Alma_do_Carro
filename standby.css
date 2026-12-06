@@ -77,3 +77,14 @@ html.standby-on, html.standby-on body { overflow: hidden; }
 .sb-mascot[data-state="alert"] .m-eye { fill: url(#sbg-red); }
 .sb-mascot .m-bar { fill: var(--mc-eye); }
 .sb-mascot::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(180deg, rgba(255, 255, 255, 0) 0 5px, rgba(2, 5, 10, .12) 5px 6px); -webkit-mask-image: radial-gradient(closest-side at 50% 42%, #000 30%, transparent 60%); mask-image: radial-gradient(closest-side at 50% 42%, #000 30%, transparent 60%); mix-blend-mode: multiply; }
+
+/* microfone mais visível + aviso de dois toques + botão de sair */
+.sb-mic { width: 58px !important; height: 58px !important; top: calc(env(safe-area-inset-top) + 14px) !important; right: calc(env(safe-area-inset-right) + 14px) !important; background: rgba(255, 255, 255, .06) !important; color: rgba(200, 214, 228, .75) !important; }
+.sb-mic svg { width: 28px; height: 28px; }
+.sb-mic[data-on="1"] { background: rgba(53, 214, 154, .18) !important; color: #35D69A !important; box-shadow: 0 0 0 2px rgba(53, 214, 154, .55), 0 0 18px rgba(53, 214, 154, .45); }
+.standby.mic-on .sb-face { filter: drop-shadow(0 0 18px rgba(53, 214, 154, .35)); }
+.sb-exit { position: absolute; top: calc(env(safe-area-inset-top) + 14px); left: calc(env(safe-area-inset-left) + 14px); z-index: 3; display: inline-flex; align-items: center; gap: 6px; height: 44px; padding: 0 14px; border: 0; border-radius: 22px; background: rgba(255, 255, 255, .06); color: rgba(200, 214, 228, .7); font-weight: 600; cursor: pointer; }
+.sb-micflash { position: absolute; left: 50%; top: 18%; z-index: 4; transform: translateX(-50%); padding: 12px 22px; border-radius: 24px; background: rgba(8, 14, 22, .88); color: #e8f4ff; font-size: 20px; font-weight: 700; white-space: nowrap; opacity: 0; pointer-events: none; }
+.sb-micflash[data-on="1"] { color: #35D69A; box-shadow: 0 0 0 2px rgba(53, 214, 154, .5); }
+.sb-micflash.is-show { animation: sbMicFlash 2.2s ease forwards; }
+@keyframes sbMicFlash { 0% { opacity: 0; transform: translate(-50%, 8px); } 12% { opacity: 1; transform: translate(-50%, 0); } 75% { opacity: 1; } 100% { opacity: 0; } }

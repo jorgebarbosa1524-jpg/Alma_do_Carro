@@ -73,13 +73,15 @@ export class StandbyMode extends Emitter {
     this.alertText = h('strong', {});
     this.alertChip = h('button', { type: 'button', class: 'sb-alert', hidden: true, on: { click: () => { this.exit(); this.openAlerts(); } } }, this.alertIcon, this.alertText);
 
-    this.micBtn = h('button', { type: 'button', class: 'sb-mic', on: { click: () => this.#toggleMic() } });
-    this.hint = h('p', { class: 'sb-hint' }, ic('chevron-up', 18), h('span', {}, 'Toque duas vezes ou deslize para cima para sair'));
+    this.micBtn = h('button', { type: 'button', class: 'sb-mic', on: { click: () => { this.#toggleMic(); this.#flashMic(); } } });
+    this.micFlash = h('div', { class: 'sb-micflash', 'aria-live': 'polite' });
+    this.exitBtn = h('button', { type: 'button', class: 'sb-exit', 'aria-label': 'Sair da tela de descanso', on: { click: () => this.exit() } }, ic('panel', 18), h('span', {}, 'Painel'));
+    this.hint = h('p', { class: 'sb-hint' }, ic('chevron-up', 18), h('span', {}, 'Dois toques: liga/desliga o microfone · deslize para cima para sair'));
     this.state = h('p', { class: 'sb-state' });
 
     this.root = h('div', { class: 'standby', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Modo espera do Bolt', hidden: true },
       h('div', { class: 'sb-bg', 'aria-hidden': 'true' }),
-      this.state, this.micBtn, this.faceBox, this.caption, this.alertChip,
+      this.state, this.micBtn, this.exitBtn, this.faceBox, this.micFlash, this.caption, this.alertChip,
       h('div', { class: 'sb-bar' }, this.hint));
     document.body.append(this.root);
 
@@ -225,6 +227,7 @@ export class StandbyMode extends Emitter {
     const on = this.#micOn();
     const live = this.voice.listening;
     this.micBtn.dataset.on = on ? '1' : '0';
+    this.root.classList.toggle('mic-on', on);
     this.micBtn.dataset.live = live ? '1' : '0';
     this.micBtn.disabled = !sup;
     this.micBtn.setAttribute('aria-pressed', String(on));
@@ -232,6 +235,17 @@ export class StandbyMode extends Emitter {
     this.micBtn.setAttribute('aria-label', label);
     this.micBtn.title = label;
     this.micBtn.replaceChildren(ic(on ? 'mic' : 'mic-off', 18));
+  }
+
+  /** Aviso grande no meio da tela: microfone ligado/desligado. */
+  #flashMic() {
+    if (!this.root) return;
+    const on = this.#micOn();
+    this.micFlash.textContent = on ? 'Microfone ligado: pode falar' : 'Microfone desligado';
+    this.micFlash.dataset.on = on ? '1' : '0';
+    this.micFlash.classList.remove('is-show');
+    void this.micFlash.offsetWidth;
+    this.micFlash.classList.add('is-show');
   }
 
   /** Botão do microfone: liga e desliga a conversa. */
@@ -293,8 +307,11 @@ export class StandbyMode extends Emitter {
     if (d.moved) return;
     const now = performance.now();
     if (now - this.tap.t < DOUBLE_TAP_MS && Math.hypot(e.clientX - this.tap.x, e.clientY - this.tap.y) < DOUBLE_TAP_PX) {
+      // Dois toques: liga/desliga o microfone e o Jeep continua na tela.
       this.tap.t = 0;
-      this.exit();
+      clearTimeout(this.tapTimer);
+      this.#toggleMic();
+      this.#flashMic();
       return;
     }
     this.tap = { t: now, x: e.clientX, y: e.clientY };

@@ -26,10 +26,10 @@ import { runCheck } from './voice-checkup.js';
 import { carFaceFor } from './vehicle-catalog.js';
 import { mountDashboard } from './view-dashboard.js';
 import { mountGarage } from './view-garage.js';
-import { mountTrips } from './view-trips.js';
+import { mountReport } from './view-report.js';
+import { matchReport, summarize, speakDay, speakCompare, periodSummary, daysAgo, dayKey } from './report.js';
 import { mountDiagnostics } from './view-diagnostics.js';
 import { mountMaintenance } from './view-maintenance.js';
-import { mountLab } from './view-lab.js';
 import { mountSettings } from './view-settings.js';
 import { createAssistantWidget } from './view-assistant.js';
 import { openObdDialog } from './obd-dialog.js';
@@ -40,13 +40,12 @@ const ROUTES = {
   panel: mountDashboard,
   map: mountMap,
   garage: mountGarage,
-  trips: mountTrips,
+  trips: mountReport,
   diagnostics: mountDiagnostics,
   maintenance: mountMaintenance,
-  lab: mountLab,
   settings: mountSettings,
 };
-const TITLES = { panel: 'Painel', map: 'Mapa', garage: 'Garagem', trips: 'Viagens', diagnostics: 'Diagnóstico', maintenance: 'Manutenção', lab: 'Laboratório', settings: 'Configurações' };
+const TITLES = { panel: 'Painel', map: 'Mapa', garage: 'Garagem', trips: 'Relatório', diagnostics: 'Diagnóstico', maintenance: 'Manutenção', settings: 'Configurações' };
 
 const safe = (fn) => { try { return fn(); } catch { return undefined; } };
 
@@ -228,6 +227,37 @@ async function boot() {
   ctx.nav = navSvc;
   // Velocidade do OBD2 ajuda o mapa a saber quando o carro está parado (o GPS da central "pula").
   navSvc.speedHint = () => (engine.source === 'obd' ? engine.value('speed') : null);
+  // Relatório: o trajeto e (sem OBD2) a velocidade das viagens vêm do GPS do mapa.
+  trips.getGps = () => (settings.get('trips.gps', true) ? navSvc.pos : null);
+  if (settings.get('trips.gps', true)) setTimeout(() => navSvc.startGps(), 4000);
+
+  // Simulação/Laboratório saiu do app: se estava ligada de antes, desliga.
+  try { if (engine.source === 'simulation') ds.stopSimulation(); } catch { /* ignora */ }
+
+  /* ---------- relatório diário ---------- */
+  const fuelPrice = () => Number(settings.get('report.fuelPrice', 0)) || 0;
+  const realTrips = async () => (await trips.list({ vehicleId: getVehicle()?.id ?? null })).filter((t) => t.origin !== 'simulation');
+  const daySummary = async (k) => summarize((await realTrips()).filter((t) => dayKey(t.startedAt) === k), { fuelPrice: fuelPrice() });
+  // "Bolt, como foi o dia?", "compara com ontem", "quanto rodei essa semana".
+  assistant.report = async (rq) => {
+    if (rq.kind === 'compare') return speakCompare(await daySummary(daysAgo(0)), await daySummary(daysAgo(1)));
+    if (rq.kind === 'day') return speakDay(await daySummary(daysAgo(rq.when === 'yesterday' ? 1 : 0)), rq.when === 'yesterday' ? 'Ontem' : 'Hoje');
+    const n = rq.kind === 'week' ? 7 : 30;
+    const s = periodSummary(await realTrips(), daysAgo(n - 1), daysAgo(0), { fuelPrice: fuelPrice() });
+    if (!s.trips) return `Nos últimos ${n} dias não teve viagem registrada.`;
+    let t = `Nos últimos ${n} dias você rodou ${Math.round(s.km)} quilômetros em ${s.days} dia${s.days > 1 ? 's' : ''}, uns ${Math.round(s.kmPerDay)} por dia.`;
+    if (s.kmL) t += ` Média de ${String(Math.round(s.kmL * 10) / 10).replace('.', ',')} quilômetros por litro.`;
+    if (s.cost != null) t += ` Gasto de uns ${Math.round(s.cost)} reais.`;
+    return t;
+  };
+  // Ao desligar o carro: o Bolt conta como foi o dia.
+  trips.on('stopped', async (t) => {
+    if (!settings.get('report.speakOnStop', true) || !t || t.distanceKm < 1) return;
+    if (!/Motor desligado|Fonte de dados encerrada|Dados de velocidade/.test(t.stopReason || '')) return;
+    try { assistant.say(speakDay(await daySummary(dayKey(Date.now())), 'Hoje')); } catch { /* ignora */ }
+  });
+  // Limpeza: dias com mais de 90 dias somem (menos os guardados com ★).
+  setTimeout(() => { if (settings.get('report.autoClean', true)) trips.cleanup(90, settings.get('report.kept', []) || []).catch(() => {}); }, 20000);
   // Pedidos falados: "me leva para…", "abre no Waze para…", "cancela a rota", "quanto falta".
   assistant.navigate = async (nv) => {
     if (nv.kind === 'cancel') return navSvc.cancel({ silent: true }) ? 'Rota cancelada.' : 'Não tem nenhuma rota ativa.';
@@ -303,9 +333,7 @@ async function boot() {
       navBtns.set(n.id, b);
       return b;
     }),
-    h('a', { class: 'nav-lab', href: '#/lab', 'aria-label': 'Laboratório (simulador)', title: 'Laboratório', dataset: { id: 'lab' } }, ic('lab', 18), h('span', { class: 'nav-lab-txt' }, 'Laboratório')),
     h('button', { type: 'button', class: 'nav-fold', 'aria-label': 'Recolher barra de navegação', title: 'Recolher/expandir', on: { click: () => settings.set('layout.navCollapsed', !settings.get('layout.navCollapsed', false)) } }, ic('chevron-down', 18)));
-  navBtns.set('lab', nav.querySelector('.nav-lab'));
   const navHandle = h('button', { type: 'button', class: 'nav-handle', 'aria-label': 'Mostrar barra de navegação', on: { click: () => settings.set('layout.navCollapsed', false) } }, ic('chevron-up', 18));
 
   const shell = h('div', { class: 'app-shell' }, simStrip, header, view, nav, navHandle);
@@ -397,6 +425,7 @@ async function boot() {
   }
   alerts.on('raised', (a) => {
     if (a.level === 'info') return;
+    trips.noteAlert();
     toast(`${a.simulated ? 'SIMULAÇÃO · ' : ''}${a.title}`, a.level === 'critical' ? 'error' : 'warn', 6000);
     beep(a.level);
     assistant.announceAlert(a);

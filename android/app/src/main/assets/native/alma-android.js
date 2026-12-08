@@ -411,22 +411,50 @@
     }, 5000);
   }
 
-  /* Conecta sozinho no último adaptador OBD2 que funcionou (Bluetooth clássico ou ponte nativa). */
+  /*
+   * OBD2 conecta sozinho: o adaptador que funcionou fica salvo (Bluetooth ou cabo USB).
+   * Com o app aberto, o Bolt tenta de tempos em tempos; quando o carro liga (adaptador acorda),
+   * a conexão volta sozinha. Se o motorista desconectar na mão, para de tentar até ele conectar de novo.
+   */
   function autoConnectObd(a) {
-    if (!a.obd || !A.obdLast) return;
-    var tries = 0;
-    function attempt() {
-      var st = (a.obd.status && a.obd.status.state) || a.obd.state;
-      if (st && st !== 'idle' && st !== 'error') return; // já conectado ou conectando
+    if (!a.obd || !A.obdLastAny) return;
+    var manualOff = false, busy = false, fails = 0, nextAt = Date.now() + 2500, usbWas = false;
+    var origDisc = a.obd.disconnect.bind(a.obd);
+    a.obd.disconnect = function () { if (!busy) manualOff = true; return origDisc.apply(null, arguments); };
+    var origConn = a.obd.connect.bind(a.obd);
+    a.obd.connect = function () { if (!busy) { manualOff = false; fails = 0; } return origConn.apply(null, arguments); };
+    function saved() {
+      var v = String(A.obdLastAny() || '');
+      if (v) { var k = v.indexOf('|'); return { mode: v.slice(0, k), address: v.slice(k + 1) }; }
       var spp = A.obdLast('spp'), ble = A.obdLast('ble');
-      var kind = spp ? 'spp' : ble ? 'native' : null;
-      var address = spp || ble;
-      if (!kind) return;
-      tries++;
-      a.obd.connect(kind, { address: address }).catch(function () {
-        if (tries < 12) setTimeout(attempt, 30000);
-      });
+      if (spp) return { mode: 'spp', address: spp };
+      if (ble) return { mode: 'native', address: ble };
+      return null;
     }
-    setTimeout(attempt, 2500);
+    setInterval(function () {
+      try {
+        if (busy || manualOff || !a.settings.get('obd.autoConnect', true)) return;
+        var st = (a.obd.status && a.obd.status.state) || a.obd.state;
+        if (st && st !== 'idle' && st !== 'error' && st !== 'disconnected') { fails = 0; return; }
+        var sv = saved();
+        if (!sv || !sv.address) return;
+        var isUsb = sv.address.indexOf('usb:') === 0;
+        var usbNow = isUsb && A.obdUsbPresent && A.obdUsbPresent();
+        // cabo USB acabou de aparecer: tenta já
+        if (isUsb && usbNow && !usbWas) nextAt = 0;
+        usbWas = !!usbNow;
+        if (isUsb && !usbNow) return; // cabo não está ligado
+        if (Date.now() < nextAt) return;
+        busy = true;
+        var kind = sv.mode === 'spp' ? 'spp' : 'native';
+        origConn(kind, { address: 'auto:' + sv.address }).then(function () {
+          busy = false; fails = 0;
+        }, function () {
+          busy = false; fails++;
+          // 15 s, 30 s, até 1 min entre tentativas (carro desligado não fica ocupando o Bluetooth)
+          nextAt = Date.now() + Math.min(60000, 15000 * Math.max(1, fails));
+        });
+      } catch (e) { busy = false; }
+    }, 3000);
   }
 })();

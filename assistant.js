@@ -7,6 +7,7 @@ import { uid } from './utils.js';
 import { answerLocally } from './assistant-local.js';
 import { buildAiContext } from './ai-service.js';
 import { matchNav } from './nav-service.js';
+import { matchReport } from './report.js';
 import { matchCheck } from './voice-checkup.js';
 import { isSoulTone, soulReply, soulFallback, buildSoulPrompt, cleanReply, telemetryText, liveValues, getBrain, resetBrain, feelReply } from './alma-soul.js';
 
@@ -202,6 +203,16 @@ export class Assistant extends Emitter {
       this.emit('command', { name: cmd });
       if (cmd === 'standby') this.#speak(text);
       return { text, local: true };
+    }
+    // Relatório: "como foi o dia", "compara com ontem", "quanto rodei essa semana".
+    const rq = this.report ? matchReport(q) : null;
+    if (rq) {
+      let t;
+      try { t = await this.report(rq); } catch { t = 'Não consegui montar o relatório agora.'; }
+      this.#push('assistant', t, { local: true, soul: true });
+      await this.#persist();
+      this.#speak(t);
+      return { text: t, local: true };
     }
     // Navegação: "me leva para…", "abre no Waze para…", "cancela a rota", "quanto falta".
     const nv = this.navigate ? matchNav(q) : null;

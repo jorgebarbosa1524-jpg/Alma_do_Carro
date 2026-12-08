@@ -8,7 +8,7 @@ import { createMascot } from './mascot.js';
 import { fmtDist, fmtDur, maneuverText, maneuverIcon } from './nav-service.js';
 
 let leafletP = null;
-function ensureLeaflet() {
+export function ensureLeaflet() {
   if (window.L) return Promise.resolve(window.L);
   if (leafletP) return leafletP;
   leafletP = new Promise((res, rej) => {

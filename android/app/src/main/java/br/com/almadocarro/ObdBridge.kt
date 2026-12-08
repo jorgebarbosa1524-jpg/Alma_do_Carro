@@ -298,6 +298,16 @@ class ObdBridge(private val ctx: Context) {
         "Cabo USB${if (!prod.isNullOrBlank()) ": $prod" else ""} ($chip)" to "usb:${dev.vendorId}:${dev.productId}"
     }
 
+    fun usbPresent(): Boolean = usbItems().isNotEmpty()
+
+    @Volatile private var usbAsked = false
+
+    private fun usbPermitted(address: String): Boolean {
+        val (vid, pid) = address.removePrefix("usb:").split(":").map { it.toIntOrNull() ?: -1 }.let { it.getOrElse(0) { -1 } to it.getOrElse(1) { -1 } }
+        val d = usbDrivers().firstOrNull { it.device.vendorId == vid && it.device.productId == pid } ?: return false
+        return usbManager?.hasPermission(d.device) == true
+    }
+
     /** Pede ao Android acesso ao cabo USB (uma janela "Permitir"). */
     private fun ensureUsbPermission(dev: UsbDevice) {
         val um = usbManager ?: throw IllegalStateException("Este aparelho não tem USB host.")
@@ -393,16 +403,33 @@ class ObdBridge(private val ctx: Context) {
 
     /* ------------------------------------------------------------------ conexão */
 
-    fun connect(mode: String, address: String) {
+    fun connect(mode: String, rawAddress: String) {
+        // "auto:" = tentativa automática (carro pode estar desligado): uma tentativa rápida só,
+        // sem parear e sem ocupar o Bluetooth por muito tempo.
+        val quick = rawAddress.startsWith("auto:")
+        val address = rawAddress.removePrefix("auto:")
         disconnect()
         val c: Conn = when {
             address.startsWith("tcp:") -> TcpConn(address.removePrefix("tcp:"))
-            address.startsWith("usb:") -> UsbConn(address)
-            mode == "spp" -> SppConn(address)
+            address.startsWith("usb:") -> {
+                // automático: só pede a permissão do USB uma vez por sessão (não fica abrindo janela)
+                if (quick && usbAsked && !usbPermitted(address)) throw IllegalStateException("Acesso ao cabo USB não liberado.")
+                usbAsked = true
+                UsbConn(address)
+            }
+            mode == "spp" -> SppConn(address, quick)
             else -> BleConn(address)
         }
         conn = c
-        prefs.edit().putString("last_$mode", address).apply()
+        prefs.edit().putString("last_$mode", address).putString("last_any", "$mode|$address").apply()
+    }
+
+    /** Último adaptador que conectou, em qualquer modo: "modo|endereço". */
+    fun lastAny(): String = prefs.getString("last_any", "") ?: ""
+
+    /** Esquece o adaptador salvo (botão "Esquecer"). */
+    fun forget() {
+        prefs.edit().remove("last_spp").remove("last_ble").remove("last_native").remove("last_any").apply()
     }
 
     /** Último adaptador que conectou neste modo (para reconectar sozinho ao abrir o app). */
@@ -445,7 +472,7 @@ class ObdBridge(private val ctx: Context) {
 
     /* ---------------- Bluetooth clássico ---------------- */
 
-    private inner class SppConn(address: String) : Conn {
+    private inner class SppConn(address: String, private val quick: Boolean = false) : Conn {
         private val socket: BluetoothSocket
         private val out: OutputStream
 
@@ -454,7 +481,8 @@ class ObdBridge(private val ctx: Context) {
             val a = adapter!!
             val dev = a.getRemoteDevice(address)
             try { a.cancelDiscovery() } catch (_: Throwable) { }
-            ensureBonded(dev)
+            if (!quick) ensureBonded(dev)
+            else if (dev.bondState != BluetoothDevice.BOND_BONDED) throw IllegalStateException("Adaptador não pareado.")
             socket = openSocket(dev)
             out = socket.outputStream
             startReader(this, socket.inputStream, "Bluetooth")
@@ -469,15 +497,15 @@ class ObdBridge(private val ctx: Context) {
             var last: Throwable? = null
             // Duas rodadas; cada tentativa que falha é fechada (um socket esquecido aberto
             // bloqueia as próximas tentativas no mesmo adaptador).
-            for (round in 0 until 2) {
-                for (make in attempts) {
+            for (round in 0 until (if (quick) 1 else 2)) {
+                for (make in (if (quick) attempts.take(2) else attempts)) {
                     var s: BluetoothSocket? = null
                     try {
                         s = make()
                         // Em algumas centrais o connect() fica preso para sempre: fecha após 12 s.
                         val sock = s
                         val dog = Thread {
-                            try { Thread.sleep(12000); try { sock.close() } catch (_: Throwable) { } } catch (_: InterruptedException) { }
+                            try { Thread.sleep(if (quick) 7000 else 12000); try { sock.close() } catch (_: Throwable) { } } catch (_: InterruptedException) { }
                         }.apply { isDaemon = true; start() }
                         try { sock.connect() } finally { dog.interrupt() }
                         if (!sock.isConnected) throw IllegalStateException("tempo esgotado")

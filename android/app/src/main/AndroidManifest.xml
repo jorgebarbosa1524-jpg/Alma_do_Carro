@@ -79,6 +79,14 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Cabo OBD2 USB (só chips de cabos ELM327): marcando "usar por padrão", a central
+                 lembra a permissão e o Bolt conecta sozinho toda vez que o carro liga. -->
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/usb_obd_filter" />
         </activity>
 
         <service

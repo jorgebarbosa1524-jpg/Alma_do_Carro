@@ -137,6 +137,16 @@ class JsBridge {
     fun obdConnect(cb: String, mode: String, address: String) = run(cb) { Alma.obd.connect(mode, address); null }
 
     @JavascriptInterface
+    fun obdLastAny(): String = Alma.obd.lastAny()
+
+    @JavascriptInterface
+    fun obdForget() = Alma.obd.forget()
+
+    /** Há cabo OBD2 USB ligado agora? (para conectar assim que plugar) */
+    @JavascriptInterface
+    fun obdUsbPresent(): Boolean = try { Alma.obd.usbPresent() } catch (_: Throwable) { false }
+
+    @JavascriptInterface
     fun obdWrite(cb: String, text: String) = run(cb) { Alma.obd.write(text); null }
 
     @JavascriptInterface

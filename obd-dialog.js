@@ -48,6 +48,17 @@ export function openObdDialog(ctx) {
       }
       if (kind === 'ble') body.append(h('small', { class: 'muted' }, 'Só funciona com adaptadores ELM327 Bluetooth LE. Adaptadores Bluetooth clássicos (SPP) exigem o app nativo.'));
     }
+    // Conectar sozinho (app Android): o último adaptador que funcionou fica salvo.
+    const nb = window.BoltNative;
+    const A = window.AlmaAndroid;
+    if (nb && A?.obdLastAny) {
+      let savedTxt = '';
+      try { const v = String(A.obdLastAny() || ''); if (v) { const addr = v.slice(v.indexOf('|') + 1); savedTxt = addr.startsWith('usb:') ? 'Cabo USB' : addr.startsWith('tcp:') ? 'Wi-Fi' : `Bluetooth ${addr}`; } } catch { /* ignora */ }
+      const tg = h('input', { type: 'checkbox', checked: settings.get('obd.autoConnect', true), on: { change: (e) => settings.set('obd.autoConnect', e.target.checked) } });
+      body.append(h('div', { class: 'obd-auto' },
+        h('label', { class: 'obd-auto-row' }, tg, h('span', {}, h('strong', {}, 'Conectar sozinho ao ligar o carro'), h('small', { class: 'muted' }, savedTxt ? `Adaptador salvo: ${savedTxt}. Com o app aberto, ele conecta sozinho quando o carro liga.` : 'Conecte uma vez: o adaptador fica salvo e depois conecta sozinho.'))),
+        savedTxt ? button({ label: 'Esquecer adaptador', icon: 'trash', kind: 'ghost', size: 'sm', onClick: () => { try { A.obdForget(); toast('Adaptador esquecido.', 'info'); } catch { /* ignora */ } paint(); } }) : null));
+    }
     if (error) body.append(h('div', { class: 'banner banner-warn' }, ic('alert', 18), h('span', {}, error)));
     if (connecting || obd.logLines.length) body.append(logBox);
     paintLog();

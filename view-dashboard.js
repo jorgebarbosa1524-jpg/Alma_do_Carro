@@ -187,7 +187,23 @@ export function mountDashboard(root, ctx) {
 
   const simState = h('span', { class: 'ck-simstate' });
   const simNote = h('small', {});
-  const simCard = h('button', { type: 'button', class: 'ck-card ck-sim', on: { click: () => ctx.navigate('lab') } }, h('div', { class: 'ck-cardhd' }, h('span', {}, 'Modo de simulação'), simState), simNote);
+  // No lugar do antigo "Modo de simulação": atalho para o relatório de hoje.
+  const simCard = h('button', { type: 'button', class: 'ck-card ck-sim', on: { click: () => ctx.navigate('trips') } }, h('div', { class: 'ck-cardhd' }, h('span', {}, 'Relatório de hoje'), simState), simNote);
+  let repT = 0;
+  const paintRep = async () => {
+    if (Date.now() - repT < 15000) return;
+    repT = Date.now();
+    try {
+      const k = new Date(); const key = `${k.getFullYear()}-${String(k.getMonth() + 1).padStart(2, '0')}-${String(k.getDate()).padStart(2, '0')}`;
+      const list = (await ctx.trips.list({ vehicleId: garage.active()?.id ?? null })).filter((t) => t.origin !== 'simulation');
+      const day = list.filter((t) => { const d = new Date(t.startedAt); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` === key; });
+      const km = day.reduce((a, t) => a + (t.distanceKm || 0), 0);
+      const fuel = day.reduce((a, t) => a + (t.fuelL || 0), 0);
+      const price = Number(settings.get('report.fuelPrice', 0)) || 0;
+      setText(simState, `${km >= 10 ? Math.round(km) : km.toFixed(1).replace('.', ',')} km`);
+      setText(simNote, day.length ? `${day.length} viagem(ns)${price && fuel ? ` · R$ ${(fuel * price).toFixed(2).replace('.', ',')}` : ''}` : 'Nenhuma viagem hoje');
+    } catch { /* ignora */ }
+  };
 
   /* ---------- assistente ---------- */
   const mascot = createMascot({ size: 112, state: ctx.assistant.enabled ? ctx.assistant.state : 'normal' });
@@ -272,9 +288,8 @@ export function mountDashboard(root, ctx) {
     setText(vcName, sv ? sv.nickname : 'Sem veículo');
     setText(vcSub, sv ? `Ano: ${sv.tech.year} · ${engineSummary(sv)}` : 'Cadastre na Garagem');
 
-    setText(simState, sim ? 'ON' : 'OFF');
-    setData(simCard, 'on', sim ? '1' : '0');
-    setText(simNote, sim ? 'SIMULAÇÃO — dados fictícios' : 'Sistema em modo real');
+    setData(simCard, 'on', '1');
+    paintRep();
   };
 
   // a última fala da alma fica no balão por alguns segundos

@@ -97,7 +97,7 @@ export const NAV_ITEMS = [
   { id: 'panel', label: 'Painel', icon: 'panel' },
   { id: 'map', label: 'Mapa', icon: 'pin' },
   { id: 'garage', label: 'Garagem', icon: 'garage' },
-  { id: 'trips', label: 'Viagens', icon: 'trips' },
+  { id: 'trips', label: 'Relatório', icon: 'trips' },
   { id: 'diagnostics', label: 'Diagnóstico', icon: 'diagnostics' },
   { id: 'maintenance', label: 'Manutenção', icon: 'maintenance' },
   { id: 'assistant', label: 'Assistente', icon: 'assistant' },

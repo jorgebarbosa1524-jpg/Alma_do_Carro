@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { VoiceService, extractAfterWake, isBareWake } from './voice.js';
 import { matchCommand } from './assistant.js';
 import { matchNav, NavService } from './nav-service.js';
+import { summarize, matchReport, ecoScore } from './report.js';
 
 const tests = [];
 const test = (n, f) => tests.push({ n, f });
@@ -195,6 +196,20 @@ test('mapa: favoritos, histórico e GPS parado não gira', () => {
   for (let i = 0; i < 8; i++) cb({ coords: { latitude: -25.4 + (i % 2 ? 1 : -1) * 0.00012, longitude: -49.2 + (i % 3 ? 0.0001 : -0.0001), accuracy: 15, speed: 0 }, timestamp: 2000 + i * 1000 });
   assert.equal(nav.pos.lat, p0.lat);
   assert.equal(nav.pos.heading, p0.heading);
+});
+
+test('relatório: soma do dia, custo, nota e pedidos por voz', () => {
+  const t = (km, min, fuel, extra = {}) => ({ startedAt: Date.now(), endedAt: Date.now() + min * 60000, distanceKm: km, totalSec: min * 60, movingSec: min * 60, fuelL: fuel, fuelDistanceKm: km, origin: 'obd', ...extra });
+  const s = summarize([t(20, 30, 2, { idleSec: 300, maxCoolant: 96 }), t(10, 15, 1, { hardBrake: 2 })], { fuelPrice: 6 });
+  assert.equal(s.trips, 2);
+  assert.equal(Math.round(s.km), 30);
+  assert.equal(s.kmL, 10);
+  assert.equal(s.cost, 18);
+  assert.ok(s.score > 8 && s.score <= 10);
+  assert.equal(ecoScore({ trips: 0, km: 0 }), null);
+  assert.deepEqual(matchReport('Bolt, como foi o dia?'), { kind: 'day', when: 'today' });
+  assert.deepEqual(matchReport('compara com ontem'), { kind: 'compare' });
+  assert.equal(matchReport('qual a temperatura do motor'), null);
 });
 
 test('comandos de voz do modo espera', () => {

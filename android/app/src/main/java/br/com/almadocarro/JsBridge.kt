@@ -54,6 +54,13 @@ class JsBridge {
     @JavascriptInterface
     fun stopPcm() = PcmPlayer.stop()
 
+    /* ---------- mini player ---------- */
+    @JavascriptInterface fun mediaState(): String = try { Media.state() } catch (_: Throwable) { "{}" }
+    @JavascriptInterface fun mediaCmd(cmd: String) { try { Media.command(cmd) } catch (_: Throwable) { } }
+    @JavascriptInterface fun mediaApps(): String = try { Media.apps() } catch (_: Throwable) { "[]" }
+    @JavascriptInterface fun mediaLaunch(pkg: String): Boolean = Media.launch(pkg)
+    @JavascriptInterface fun mediaRequestAccess() = Media.requestAccess()
+
     /** Botão "Encerrar" do painel. */
     @JavascriptInterface
     fun quitApp() = Alma.quit()

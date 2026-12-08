@@ -17,6 +17,7 @@ import { DiagnosticsService } from './diagnostics.js';
 import { AiService } from './ai-service.js';
 import { NavService } from './nav-service.js';
 import { RoadAlerts } from './road-alerts.js';
+import { createMediaPlayer } from './media-player.js';
 import { mountMap } from './view-map.js';
 import { VoiceService } from './voice.js';
 import { Assistant } from './assistant.js';
@@ -322,9 +323,12 @@ async function boot() {
   const bell = h('button', { type: 'button', class: 'icon-btn icon-btn-ghost bell', 'aria-label': 'Alertas', on: { click: () => openAlertsPanel(ctx) } }, ic('bell', 20), bellCount);
   const obdBtn = h('button', { type: 'button', class: 'icon-btn icon-btn-ghost obd-btn', 'aria-label': 'Conexão OBD2', on: { click: () => openObdDialog(ctx) } }, ic('obd', 20));
   const gear = h('button', { type: 'button', class: 'icon-btn icon-btn-ghost gear', 'aria-label': 'Configurações', on: { click: () => ctx.navigate('settings') } }, ic('settings', 20));
+  // Mini player (Spotify, rádio da central...) no cabeçalho.
+  const player = createMediaPlayer();
+  ctx.player = player;
   const header = h('header', { class: 'app-header' },
     h('a', { class: 'brand', href: '#/panel', 'aria-label': 'Alma do Carro — Painel' }, h('img', { src: 'bolt-icon.svg', alt: '', width: 28, height: 28 }), h('strong', {}, 'ALMA DO CARRO')),
-    vehicleLabel, h('span', { class: 'hd-spacer' }), srcPill, netPill, obdBtn, bell, gear, quitButton());
+    vehicleLabel, h('span', { class: 'hd-spacer' }), player ? h('div', { class: 'mp-wrap' }, player.pill, player.panel) : null, srcPill, netPill, obdBtn, bell, gear, quitButton());
   const simStrip = h('div', { class: 'sim-strip', hidden: true, role: 'status' }, ic('lab', 14), h('span', {}, 'SIMULAÇÃO — dados fictícios do Laboratório'));
   const view = h('main', { class: 'app-view', id: 'view', tabindex: '-1' });
 

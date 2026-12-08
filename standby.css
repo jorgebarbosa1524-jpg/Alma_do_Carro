@@ -90,3 +90,8 @@ html.standby-on, html.standby-on body { overflow: hidden; }
 .sb-micflash.is-show { animation: sbMicFlash 2.2s ease forwards; }
 @keyframes sbMicFlash { 0% { opacity: 0; transform: translate(-50%, 8px); } 12% { opacity: 1; transform: translate(-50%, 0); } 75% { opacity: 1; } 100% { opacity: 0; } }
 .sb-quit.is-armed { background: rgba(196, 18, 42, .9) !important; color: #fff !important; }
+
+/* música na tela do Jeep */
+.sb-music { position: absolute; top: calc(env(safe-area-inset-top) + 14px); right: calc(env(safe-area-inset-right) + 84px); z-index: 3; width: 58px; height: 58px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .06); color: rgba(200, 214, 228, .75); font-size: 26px; cursor: pointer; }
+.sb-player { position: absolute; top: calc(env(safe-area-inset-top) + 80px); right: 14px; z-index: 5; }
+.sb-player .mp-panel { position: static; }

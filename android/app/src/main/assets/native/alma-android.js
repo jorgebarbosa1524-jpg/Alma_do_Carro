@@ -284,6 +284,13 @@
     disconnect: function () { return call('obdDisconnect', []); },
     setListener: function (l) { obdListener = l || null; },
     playPcm: function (b64, rate) { return call('playPcm', [String(b64), Number(rate) || 24000]); },
+    media: {
+      state: function () { try { return JSON.parse(A.mediaState() || '{}'); } catch (e) { return {}; } },
+      cmd: function (c) { try { A.mediaCmd(String(c)); } catch (e) { /* ignora */ } },
+      apps: function () { try { return JSON.parse(A.mediaApps() || '[]'); } catch (e) { return []; } },
+      launch: function (p) { try { return !!A.mediaLaunch(String(p)); } catch (e) { return false; } },
+      requestAccess: function () { try { A.mediaRequestAccess(); } catch (e) { /* ignora */ } },
+    },
     quit: function () { try { A.quitApp(); } catch (e) { /* ignora */ } },
     stopPcm: function () { try { A.stopPcm(); } catch (e) { /* ignora */ } },
     openExternal: function (url) { try { return !!A.openExternal(String(url)); } catch (e) { return false; } },

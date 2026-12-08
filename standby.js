@@ -8,6 +8,7 @@
  */
 import { Emitter } from './events.js';
 import { h, ic, quitButton } from './ui.js';
+import { createMediaPlayer } from './media-player.js';
 import { createMascot, MASCOT_LABELS } from './mascot.js';
 
 const DOUBLE_TAP_MS = 380;
@@ -75,13 +76,16 @@ export class StandbyMode extends Emitter {
 
     this.micBtn = h('button', { type: 'button', class: 'sb-mic', on: { click: () => { this.#toggleMic(); this.#flashMic(); } } });
     this.micFlash = h('div', { class: 'sb-micflash', 'aria-live': 'polite' });
+    // Música na tela do Jeep: um botão discreto abre o player por cima, sem sair da tela.
+    this.player = createMediaPlayer();
+    this.musicBtn = this.player ? h('button', { type: 'button', class: 'sb-music', 'aria-label': 'Música e rádio', on: { click: (e) => { e.stopPropagation(); this.player.toggle(); } } }, '♪') : null;
     this.exitBtn = h('button', { type: 'button', class: 'sb-exit', 'aria-label': 'Sair da tela de descanso', on: { click: () => this.exit() } }, ic('panel', 18), h('span', {}, 'Painel'));
     this.hint = h('p', { class: 'sb-hint' }, ic('chevron-up', 18), h('span', {}, 'Dois toques: liga/desliga o microfone · deslize para cima para sair'));
     this.state = h('p', { class: 'sb-state' });
 
     this.root = h('div', { class: 'standby', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Modo espera do Bolt', hidden: true },
       h('div', { class: 'sb-bg', 'aria-hidden': 'true' }),
-      this.state, this.micBtn, h('div', { class: 'sb-topleft' }, this.exitBtn, quitButton('sb-exit sb-quit')), this.faceBox, this.micFlash, this.caption, this.alertChip,
+      this.state, this.micBtn, this.musicBtn, this.player ? h('div', { class: 'sb-player' }, this.player.panel) : null, h('div', { class: 'sb-topleft' }, this.exitBtn, quitButton('sb-exit sb-quit')), this.faceBox, this.micFlash, this.caption, this.alertChip,
       h('div', { class: 'sb-bar' }, this.hint));
     document.body.append(this.root);
 
@@ -270,7 +274,7 @@ export class StandbyMode extends Emitter {
     this.hintT = this.#later(() => this.hint.classList.remove('show'), ms);
   }
 
-  #onButton(e) { return !!e.target.closest('button'); }
+  #onButton(e) { return !!e.target.closest('button, .mp-panel'); }
 
   #down(e) {
     this.#flashHint();

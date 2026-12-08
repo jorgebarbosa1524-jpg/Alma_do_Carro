@@ -70,6 +70,9 @@ export function mountMap(root, ctx) {
   const stat = (label, el, unit = '') => h('div', { class: 'mapv-stat' }, h('small', {}, label), h('span', {}, el, unit ? h('em', {}, unit) : null));
   const stats = h('div', { class: 'mapv-stats' }, stat('Velocidade', vSpeed, 'km/h'), stat('Motor', vTemp, '°C'), stat('Combustível', vFuel, '%'), h('div', { class: 'mapv-stat mapv-eta' }, h('small', {}, 'Chegada'), h('span', {}, vEta), vRest));
 
+  // placa de limite de velocidade da via
+  const limitSign = h('div', { class: 'mapv-limit', hidden: true, 'aria-label': 'Limite de velocidade' });
+  const alertBar = h('div', { class: 'mapv-alert', hidden: true, role: 'status' });
   const face = createMascot({ size: 84, state: assistant.state });
   face.classList.add('mapv-face');
   const faceBtn = h('button', { type: 'button', class: 'mapv-facebtn', 'aria-label': 'Falar com o Bolt', title: 'Toque para falar com o Bolt', on: { click: () => talk() } }, face);
@@ -83,7 +86,7 @@ export function mountMap(root, ctx) {
   const layerBtn = h('button', { type: 'button', class: 'mapv-fab mapv-layers', 'aria-label': 'Tipo de mapa', title: 'Mapa ou satélite', on: { click: () => { settings.set('nav.layer', settings.get('nav.layer', 'mapa') === 'mapa' ? 'satelite' : 'mapa'); useSource(0); paintLayerBtn(); } } });
   const actions = h('div', { class: 'mapv-actions' }, cancelBtn, wazeBtn);
 
-  const wrap = h('section', { class: 'mapv' }, mapEl, msg, h('div', { class: 'mapv-top' }, form, results, turn), h('div', { class: 'mapv-fabs' }, compass, layerBtn, recenter), actions, h('div', { class: 'mapv-bottom' }, faceBtn, stats));
+  const wrap = h('section', { class: 'mapv' }, mapEl, msg, h('div', { class: 'mapv-top' }, form, results, turn), h('div', { class: 'mapv-fabs' }, compass, layerBtn, recenter), actions, h('div', { class: 'mapv-bottom' }, faceBtn, limitSign, stats), alertBar);
   clear(root).append(wrap);
 
   /* ---------- mapa ---------- */
@@ -313,10 +316,50 @@ export function mountMap(root, ctx) {
     if (!voice.convo && !voice.listening) voice.startListening({ mode: 'tap' });
   }
 
+  /* ---------- radares e ocorrências ---------- */
+  let camLayer = null, incLayer = null, alertT = null;
+  function drawCameras(list) {
+    if (!map || !window.L) return;
+    const L = window.L;
+    camLayer?.remove();
+    camLayer = L.layerGroup((list || []).map((c) => L.marker([c.lat, c.lon], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'mapv-cam', iconSize: [28, 28], iconAnchor: [14, 14], html: `<span>${c.max || '📷'}</span>` }) }))).addTo(map);
+  }
+  const INC_ICON = { 1: '💥', 6: '🐢', 7: '🚧', 8: '⛔', 9: '🚧', 14: '🚗', 3: '⚠️', 11: '🌊' };
+  function drawIncidents(list) {
+    if (!map || !window.L) return;
+    const L = window.L;
+    incLayer?.remove();
+    incLayer = L.layerGroup((list || []).flatMap((i) => {
+      const out = [];
+      if (i.points.length > 1 && i.cat === 6) out.push(L.polyline(i.points.map((p) => [p.lat, p.lon]), { color: '#FF8A3D', weight: 7, opacity: 0.8, interactive: false }));
+      out.push(L.marker([i.points[0].lat, i.points[0].lon], { interactive: false, icon: L.divIcon({ className: 'mapv-inc', iconSize: [30, 30], iconAnchor: [15, 15], html: `<span>${INC_ICON[i.cat] || '⚠️'}</span>` }) }));
+      return out;
+    })).addTo(map);
+  }
+  function paintLimit(v) {
+    limitSign.hidden = !v;
+    limitSign.textContent = v ? String(v) : '';
+    const sp = nav.pos?.speed;
+    limitSign.classList.toggle('is-over', !!(v && sp != null && sp > v + 5));
+  }
+  function showAlert(t) {
+    alertBar.textContent = t;
+    alertBar.hidden = false;
+    clearTimeout(alertT);
+    alertT = setTimeout(() => { alertBar.hidden = true; }, 7000);
+  }
+  const ra = ctx.roadAlerts;
+  if (ra) {
+    cleanups.push(ra.on('cameras', drawCameras), ra.on('incidents', drawIncidents), ra.on('limit', paintLimit), ra.on('say', showAlert));
+    const waitMap = setInterval(() => { if (map) { clearInterval(waitMap); drawCameras(ra.cameras); drawIncidents(ra.incidents); } }, 500);
+    cleanups.push(() => clearInterval(waitMap));
+    paintLimit(ra.limit);
+  }
+
   /* ---------- eventos ---------- */
   nav.startGps();
   cleanups.push(
-    nav.on('position', onPos),
+    nav.on('position', (p) => { onPos(p); if (ra) paintLimit(ra.limit); }),
     nav.on('route', (r) => { drawRoute(r); paintRoute(); }),
     nav.on('progress', (pr) => { paintProgress(pr); centerOnCar(false); }),
     nav.on('gps-error', (m) => { if (!nav.pos) { msg.hidden = false; msg.textContent = m; } }),

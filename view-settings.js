@@ -50,6 +50,10 @@ export function mountSettings(root, ctx) {
       assistantCard(),
       aiCard(),
       obdCard(),
+      card('Mapa e avisos da via', { iconName: 'pin' },
+        row('Avisos de radar e limite', 'Radares e limite de velocidade do OpenStreetMap (grátis). O Bolt avisa: "Radar de 60 em 400 metros".', toggle(!!s.get('nav.alerts', true), (v) => s.set('nav.alerts', v))),
+        row('Falar os avisos', 'Desligado, os avisos só aparecem na tela do mapa.', toggle(!!s.get('nav.alertsVoice', true), (v) => s.set('nav.alertsVoice', v))),
+        field('Chave do TomTom (opcional)', input({ type: 'password', value: s.get('nav.tomtomKey', ''), placeholder: 'Para trânsito lento, acidentes, carro quebrado e obras', autocomplete: 'off', on: { change: (e) => s.set('nav.tomtomKey', e.target.value.trim()) } }), { hint: 'Grátis em developer.tomtom.com (crie uma conta e copie a "API Key"). Polícia e avisos da comunidade só existem dentro do Waze.' })),
 
       card('Alertas', { iconName: 'alert' },
         h('p', { class: 'muted' }, 'Os alertas locais funcionam sem internet e sem o assistente. Limites de temperatura e rotação são definidos por veículo na Garagem.'),

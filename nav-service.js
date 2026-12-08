@@ -344,11 +344,14 @@ export class NavService extends Emitter {
     for (const base of ROUTERS) {
       try {
         const url = `${base}${from.lon.toFixed(6)},${from.lat.toFixed(6)};${dest.lon.toFixed(6)},${dest.lat.toFixed(6)}?overview=full&geometries=geojson&steps=true&alternatives=false`;
-        const j = await this.#get(url, 15000);
+        // pede também o limite de velocidade de cada trecho; se o servidor não aceitar, vai sem
+        let j;
+        try { j = await this.#get(`${url}&annotations=maxspeed`, 15000); } catch { j = await this.#get(url, 15000); }
         const r = j.routes?.[0];
         if (!r) throw new Error('sem rota');
         const steps = (r.legs?.[0]?.steps || []).map((s) => ({ name: s.name || '', ref: s.ref || '', distance: s.distance, duration: s.duration, maneuver: s.maneuver, at: [s.maneuver.location[1], s.maneuver.location[0]] }));
-        this.route = { coords: r.geometry.coordinates.map(([lo, la]) => [la, lo]), steps, distance: r.distance, duration: r.duration, dest };
+        this.route = { coords: r.geometry.coordinates.map(([lo, la]) => [la, lo]), steps, distance: r.distance, duration: r.duration, dest, maxspeeds: r.legs?.[0]?.annotation?.maxspeed || null };
+        this.routeIdx = 0;
         this.stepIdx = 0;
         this.said = {};
         this.offCount = 0;
@@ -430,6 +433,7 @@ export class NavService extends Emitter {
       const d = distToSeg(here, r.coords[i], r.coords[i + 1]);
       if (d < best) { best = d; bestI = i; }
     }
+    this.routeIdx = bestI;
     // fora da rota: recalcula
     const tol = Math.max(45, Math.min(120, (p.acc || 20) * 1.5));
     if (best > tol) {

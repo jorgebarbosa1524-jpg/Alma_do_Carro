@@ -79,3 +79,12 @@
 .mapv-r-clear { border: 0; background: none; color: #9fb0c0; font-size: 12px; text-transform: none; cursor: pointer; }
 .mapv-r-rename { flex: 1; min-width: 0; height: 40px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(62, 226, 255, .4); background: #0b1118; color: #e8f4ff; font-size: 15px; }
 .mapv-ibtn { font-size: 20px; }
+
+/* radares, ocorrências e limite */
+.mapv-cam span { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: #fff; border: 3px solid #E0202E; color: #111; font-size: 11px; font-weight: 800; box-shadow: 0 2px 6px rgba(0,0,0,.5); }
+.mapv-inc span { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: rgba(10,16,24,.9); border: 2px solid #FF8A3D; font-size: 16px; box-shadow: 0 2px 6px rgba(0,0,0,.5); }
+.mapv-cam, .mapv-inc { background: transparent; border: 0; }
+.mapv-limit { flex: none; display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: #fff; border: 6px solid #E0202E; color: #111; font-size: 24px; font-weight: 900; box-shadow: 0 6px 20px rgba(0,0,0,.45); }
+.mapv-limit.is-over { animation: mapvBlink 1s infinite; }
+@keyframes mapvBlink { 50% { background: #E0202E; color: #fff; } }
+.mapv-alert { position: absolute; left: 50%; top: 40%; transform: translateX(-50%); z-index: 6; max-width: 80%; padding: 12px 20px; border-radius: 16px; background: rgba(224, 32, 46, .94); color: #fff; font-size: 20px; font-weight: 800; text-align: center; box-shadow: 0 8px 26px rgba(0,0,0,.5); }

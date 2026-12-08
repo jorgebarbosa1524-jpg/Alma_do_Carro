@@ -16,6 +16,7 @@ import { MaintenanceService } from './maintenance.js';
 import { DiagnosticsService } from './diagnostics.js';
 import { AiService } from './ai-service.js';
 import { NavService } from './nav-service.js';
+import { RoadAlerts } from './road-alerts.js';
 import { mountMap } from './view-map.js';
 import { VoiceService } from './voice.js';
 import { Assistant } from './assistant.js';
@@ -227,6 +228,8 @@ async function boot() {
   ctx.nav = navSvc;
   // Velocidade do OBD2 ajuda o mapa a saber quando o carro está parado (o GPS da central "pula").
   navSvc.speedHint = () => (engine.source === 'obd' ? engine.value('speed') : null);
+  // Avisos da via: radares, limite de velocidade e (com chave TomTom) trânsito e acidentes.
+  ctx.roadAlerts = new RoadAlerts({ nav: navSvc, speak: (t) => voice.speak(t, { interrupt: false }), getSetting });
   // Relatório: o trajeto e (sem OBD2) a velocidade das viagens vêm do GPS do mapa.
   trips.getGps = () => (settings.get('trips.gps', true) ? navSvc.pos : null);
   if (settings.get('trips.gps', true)) setTimeout(() => navSvc.startGps(), 4000);

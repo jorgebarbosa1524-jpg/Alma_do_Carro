@@ -22,7 +22,7 @@ export function createAssistantWidget(ctx) {
   const ctrl = h('div', { class: 'asst-ctrl' });
   const offNote = h('div', { class: 'asst-off' });
   const form = h('form', { class: 'asst-input', on: { submit: (e) => { e.preventDefault(); const t = text.value.trim(); if (!t) return; text.value = ''; assistant.send(t); } } }, text, micBtn, sendBtn);
-  const el = h('aside', { class: 'assistant-win', 'aria-label': 'Assistente da Alma do Carro', hidden: true }, h('header', { class: 'asst-head' }, mascot, h('div', { class: 'asst-title' }, title, stateText), ctrl), h('div', { class: 'asst-body' }, offNote, list, quick), form);
+  const el = h('aside', { class: 'assistant-win', 'aria-label': 'Assistente da Alma do Carro', hidden: true }, h('header', { class: 'asst-head' }, h('button', { type: 'button', class: 'asst-facebtn', 'aria-label': 'Abrir o Bolt em tela cheia', title: 'Tela cheia do Bolt', on: { click: () => { api.close(); ctx.standby?.enter(); } } }, mascot), h('div', { class: 'asst-title' }, title, stateText), ctrl), h('div', { class: 'asst-body' }, offNote, list, quick), form);
   document.body.append(el);
 
   function renderCtrl() {

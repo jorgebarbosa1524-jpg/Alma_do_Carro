@@ -191,7 +191,8 @@ export function mountDashboard(root, ctx) {
 
   /* ---------- assistente ---------- */
   const mascot = createMascot({ size: 112, state: ctx.assistant.enabled ? ctx.assistant.state : 'normal' });
-  const mascotBtn = h('button', { type: 'button', class: 'ck-mascot', 'aria-label': 'Abrir o assistente', on: { click: () => ctx.widget?.toggle() } }, mascot);
+  // Tocar no Jeep: abre a tela cheia do Bolt (modo espera).
+  const mascotBtn = h('button', { type: 'button', class: 'ck-mascot', 'aria-label': 'Abrir o Bolt em tela cheia', title: 'Tela cheia do Bolt', on: { click: () => ctx.standby?.enter() } }, mascot);
   const bubbleTxt = h('span', {});
   const bubble = h('div', { class: 'ck-bubble' }, bubbleTxt);
   const asst = h('aside', { class: 'ck-asst' }, mascotBtn, bubble, h('div', { class: 'ck-asstsw' }, toggle(ctx.assistant.enabled, (v) => settings.set('assistant.enabled', v), 'Assistente')), button({ label: 'Modo espera', icon: 'moon', size: 'sm', kind: 'ghost', onClick: () => ctx.standby?.enter() }));

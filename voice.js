@@ -217,7 +217,8 @@ export class VoiceService extends Emitter {
         this.lastError = err?.message || 'voz-gemini';
         this.speaking = false;
         this.emit('speaking', false);
-        this.speak(text, { interrupt: false, noExt: true });
+        // Cai na voz do aparelho; se nem ela puder falar, solta o microfone (não fica preso "ouvindo").
+        if (!this.speak(text, { interrupt: false, noExt: true })) this.#resume();
       });
     return true;
   }

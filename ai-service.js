@@ -81,7 +81,7 @@ export class AiService extends Emitter {
       const contents = [];
       for (const m of normalizeMessages(payload.messages)) contents.push({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] });
       if (!contents.length) throw new AiError('EMPTY', 'Nenhuma pergunta para enviar.');
-      const r = await this.#gemini({ system: buildSystemPrompt(payload.persona, payload.context), contents, timeoutMs: Number(this.getSetting('ai.timeoutMs', 15000)) });
+      const r = await this.#gemini({ system: buildSystemPrompt(payload.persona, payload.context), contents, timeoutMs: Number(this.getSetting('ai.timeoutMs', 12000)) });
       return { reply: r.text, provider: 'Gemini', model: r.model };
     }
     const base = this.baseUrl;
@@ -136,7 +136,7 @@ export class AiService extends Emitter {
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: system }] },
         contents,
-        generationConfig: { temperature: 0.7, maxOutputTokens: 2048, ...(fast ? { thinkingConfig: { thinkingBudget: 0 } } : {}) },
+        generationConfig: { temperature: 0.7, maxOutputTokens: 700, ...(fast ? { thinkingConfig: { thinkingBudget: 0 } } : {}) },
       }),
       signal: ctl.signal,
     });

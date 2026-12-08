@@ -144,10 +144,11 @@ export class NavService extends Emitter {
   /**
    * @param {{ speak:(t:string)=>void, getSetting:(p:string,d:any)=>any, fetchFn?:typeof fetch, geo?:Geolocation, openExternal?:(url:string)=>boolean }} deps
    */
-  constructor({ speak, getSetting, fetchFn, geo, openExternal }) {
+  constructor({ speak, getSetting, setSetting, fetchFn, geo, openExternal }) {
     super();
     this.speak = speak;
     this.getSetting = getSetting;
+    this.setSetting = setSetting || (() => {});
     this.fetch = fetchFn || ((...a) => fetch(...a));
     this.geo = geo || (typeof navigator !== 'undefined' ? navigator.geolocation : null);
     this.openExternal = openExternal || ((url) => { try { window.open(url, '_blank'); return true; } catch { return false; } });
@@ -170,7 +171,7 @@ export class NavService extends Emitter {
       this.watchId = this.geo.watchPosition(
         (p) => this.#onFix(p),
         (e) => this.emit('gps-error', e?.code === 1 ? 'Permissão de localização negada.' : 'Sem sinal de GPS no momento.'),
-        { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 },
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
       );
     } catch { return false; }
     return true;
@@ -194,26 +195,51 @@ export class NavService extends Emitter {
   #onFix(p) {
     const c = p.coords;
     const prev = this.pos;
-    let speed = c.speed != null && c.speed >= 0 ? c.speed * 3.6 : null;
-    if (speed == null && prev && p.timestamp > prev.ts) {
-      const dt = (p.timestamp - prev.ts) / 1000;
-      if (dt > 0 && dt < 10) speed = (dist([prev.lat, prev.lon], [c.latitude, c.longitude]) / dt) * 3.6;
+    const now = p.timestamp || Date.now();
+    const here = [c.latitude, c.longitude];
+    const acc = Number.isFinite(c.accuracy) ? c.accuracy : 20;
+    let gpsSpeed = c.speed != null && c.speed >= 0 ? c.speed * 3.6 : null;
+    if (gpsSpeed == null && prev && now > prev.ts) {
+      const dt = (now - prev.ts) / 1000;
+      if (dt > 0 && dt < 10) gpsSpeed = (dist([prev.lat, prev.lon], here) / dt) * 3.6;
     }
-    // Direção: calculada pelo próprio movimento (o "heading" do GPS de algumas centrais vem errado).
-    let heading = prev?.heading ?? null;
+    // Velocidade do OBD2 (mais confiável que a do GPS da central) quando houver.
+    const obd = this.speedHint ? this.speedHint() : null;
+    const speed = Number.isFinite(obd) ? obd : gpsSpeed;
+    const stopped = speed != null && speed < 4;
+
     if (prev) {
-      const moved = dist([prev.lat, prev.lon], [c.latitude, c.longitude]);
-      if (moved > 6) heading = bearing([prev.lat, prev.lon], [c.latitude, c.longitude]);
+      const moved = dist([prev.lat, prev.lon], here);
+      // Parado: o GPS "pula" alguns metros para os lados. Segura o carro e a direção no lugar.
+      if (stopped && moved < Math.max(30, acc * 1.5)) {
+        this.pos = { ...prev, acc, speed: speed ?? 0, ts: now };
+        this.emit('position', this.pos);
+        if (this.route) this.#progress();
+        return;
+      }
+      // Andando devagar ou sinal ruim: ignora pulinhos menores que a precisão do GPS.
+      if (!stopped && moved < Math.min(12, Math.max(5, acc * 0.5)) && (speed ?? 0) < 15) {
+        this.pos = { ...prev, acc, speed, ts: now };
+        this.emit('position', this.pos);
+        return;
+      }
     }
-    if (heading == null && Number.isFinite(c.heading) && (speed || 0) > 5) heading = c.heading;
-    // posição anterior só avança quando andou de verdade (evita direção girando parado)
-    if (prev && dist([prev.lat, prev.lon], [c.latitude, c.longitude]) <= 6 && heading === prev.heading) {
-      this.pos = { ...prev, acc: c.accuracy, speed, ts: p.timestamp || Date.now() };
-      this.emit('position', this.pos);
-      if (this.route) this.#progress();
-      return;
+
+    // Direção: pelo movimento real, só com o carro andando, e suavizada (sem o mapa "dançar").
+    let heading = prev?.heading ?? null;
+    if (prev && (speed ?? 0) >= 8) {
+      const moved = dist([prev.lat, prev.lon], here);
+      if (moved >= Math.max(6, acc * 0.4)) {
+        const b = bearing([prev.lat, prev.lon], here);
+        if (heading == null) heading = b;
+        else {
+          const d = ((b - heading + 540) % 360) - 180;
+          heading = (heading + d * (Math.abs(d) > 60 ? 0.8 : 0.5) + 360) % 360;
+        }
+      }
     }
-    this.pos = { lat: c.latitude, lon: c.longitude, acc: c.accuracy, speed, heading, ts: p.timestamp || Date.now() };
+    if (heading == null && Number.isFinite(c.heading) && (speed ?? 0) > 10) heading = c.heading;
+    this.pos = { lat: here[0], lon: here[1], acc, speed, heading, ts: now };
     this.emit('position', this.pos);
     if (this.route) this.#progress();
   }
@@ -268,6 +294,48 @@ export class NavService extends Emitter {
     }
   }
 
+  /* ---------- histórico e favoritos ---------- */
+  static key(d) { return `${Number(d.lat).toFixed(5)},${Number(d.lon).toFixed(5)}`; }
+  #clean(d) { return { title: String(d.title || '').slice(0, 80), sub: String(d.sub || '').slice(0, 120), lat: Number(d.lat), lon: Number(d.lon), name: d.name ? String(d.name).slice(0, 40) : '' }; }
+  recents() { return (this.getSetting('nav.recents', []) || []).filter((x) => isFinite(x?.lat)); }
+  favorites() { return (this.getSetting('nav.favorites', []) || []).filter((x) => isFinite(x?.lat)); }
+  isFav(d) { const k = NavService.key(d); return this.favorites().some((x) => NavService.key(x) === k); }
+  addRecent(d) {
+    if (!d || !isFinite(d.lat)) return;
+    const k = NavService.key(d);
+    const list = [{ ...this.#clean(d), ts: Date.now() }, ...this.recents().filter((x) => NavService.key(x) !== k)].slice(0, 20);
+    this.setSetting('nav.recents', list);
+    this.emit('places');
+  }
+  removeRecent(d) {
+    const k = NavService.key(d);
+    this.setSetting('nav.recents', this.recents().filter((x) => NavService.key(x) !== k));
+    this.emit('places');
+  }
+  clearRecents() { this.setSetting('nav.recents', []); this.emit('places'); }
+  toggleFav(d) {
+    const k = NavService.key(d);
+    const favs = this.favorites();
+    const on = !favs.some((x) => NavService.key(x) === k);
+    this.setSetting('nav.favorites', on ? [...favs, this.#clean(d)].slice(0, 40) : favs.filter((x) => NavService.key(x) !== k));
+    this.emit('places');
+    return on;
+  }
+  renameFav(d, name) {
+    const k = NavService.key(d);
+    this.setSetting('nav.favorites', this.favorites().map((x) => (NavService.key(x) === k ? { ...x, name: String(name || '').trim().slice(0, 40) } : x)));
+    this.emit('places');
+  }
+  /** Favorito (ou recente) cujo nome bate com o que foi falado: "casa", "trabalho", "padaria do zé". */
+  findSaved(text) {
+    const t = norm(text);
+    if (!t) return null;
+    const label = (x) => norm(x.name || x.title);
+    const favs = this.favorites();
+    return favs.find((x) => label(x) === t) || favs.find((x) => label(x).includes(t) || (t.length >= 4 && t.includes(label(x))))
+      || this.recents().find((x) => norm(x.title) === t) || null;
+  }
+
   /* ---------- rota ---------- */
   async routeTo(dest, { quiet = false } = {}) {
     const from = this.pos || (await this.waitFix());
@@ -285,6 +353,7 @@ export class NavService extends Emitter {
         this.said = {};
         this.offCount = 0;
         this.remaining = { distance: r.distance, duration: r.duration };
+        if (!quiet) this.addRecent(dest);
         this.emit('route', this.route);
         if (!quiet) {
           const first = steps[1] ? `Primeiro, ${sayDist(dist([from.lat, from.lon], steps[1].at))}, ${maneuverText(steps[1])}.` : '';
@@ -301,6 +370,12 @@ export class NavService extends Emitter {
 
   /** Busca o lugar e já começa a rota (comando de voz). */
   async goTo(text) {
+    const saved = this.findSaved(text);
+    if (saved) {
+      const dest = { ...saved, title: saved.name || saved.title };
+      await this.routeTo(dest);
+      return dest;
+    }
     const list = await this.search(text);
     if (!list.length) throw new Error(`Não encontrei "${text}" no mapa.`);
     const dest = list[0];

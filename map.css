@@ -65,8 +65,17 @@
 .mapv-dark .leaflet-tile-pane { filter: invert(1) hue-rotate(185deg) brightness(.95) contrast(.9) saturate(.6); }
 
 /* carro para cima: o mapa gira (container maior para não aparecer canto vazio) */
-.mapv-map.is-rot { inset: auto; left: 50%; top: 50%; width: 160vmax; height: 160vmax; transform: translate(-50%, -50%) rotate(var(--rot, 0deg)); transition: transform .7s ease-out; will-change: transform; }
+.mapv-map.is-rot { inset: auto; left: 50%; top: 50%; width: 160vmax; height: 160vmax; transform: translate(-50%, -50%) rotate(var(--rot, 0deg)); transition: transform .4s ease-out; will-change: transform; }
 .mapv-fabs { position: absolute; right: 12px; bottom: 112px; z-index: 5; display: flex; flex-direction: column; gap: 10px; align-items: flex-end; }
 .mapv-fab-txt { font-size: 10px; font-weight: 700; letter-spacing: .02em; color: #cfefff; }
 .mapv-compass, .mapv-layers { width: 58px; height: 58px; border-radius: 16px; gap: 0; grid-auto-rows: min-content; align-content: center; }
 .mapv-needle { width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent; border-bottom: 18px solid #FF4756; margin: 0 auto 2px; transform: rotate(var(--rot, 0deg)); transition: transform .7s ease-out; }
+
+/* favoritos e histórico */
+.mapv-r-star, .mapv-r-del { min-width: 40px; border: 0; border-radius: 10px; background: rgba(255, 255, 255, .06); color: #cfe3f2; font-size: 18px; cursor: pointer; }
+.mapv-r-star.is-on { color: #FFD34D; }
+.mapv-r-del { color: #ff8a95; font-size: 15px; }
+.mapv-r-head { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px 4px; color: #8fe6ff; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+.mapv-r-clear { border: 0; background: none; color: #9fb0c0; font-size: 12px; text-transform: none; cursor: pointer; }
+.mapv-r-rename { flex: 1; min-width: 0; height: 40px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(62, 226, 255, .4); background: #0b1118; color: #e8f4ff; font-size: 15px; }
+.mapv-ibtn { font-size: 20px; }

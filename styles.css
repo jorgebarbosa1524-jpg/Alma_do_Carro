@@ -535,3 +535,6 @@ select.input { appearance: none; padding-right: 30px; background-image: linear-g
 .quit-btn { width: auto !important; padding: 0 10px; gap: 6px; display: inline-flex; align-items: center; }
 .quit-btn .quit-lbl { font-size: 13px; font-weight: 600; }
 .quit-btn.is-armed { background: rgba(196, 18, 42, .9) !important; color: #fff !important; border-radius: 12px; }
+
+.asst-facebtn { padding: 0; border: 0; background: none; cursor: pointer; border-radius: 14px; flex: none; }
+.asst-facebtn:active { transform: scale(.94); }

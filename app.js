@@ -157,8 +157,38 @@ async function boot() {
         src.start();
       } catch (e) { rej(e); }
     });
+    // Se a voz do Gemini falhar (limite da cota grátis, internet fraca), descansa um tempo e o Bolt
+    // fala com a voz do aparelho na hora, em vez de ficar esperando e calado.
+    let pauseUntil = 0, fails = 0, warned = false;
+    const fetchVoice = async (text, v, ms, signal) => {
+      try {
+        const a = await ai.tts(text, { voice: v, timeoutMs: ms, signal });
+        fails = 0;
+        return a;
+      } catch (e) {
+        if (signal?.aborted) throw e;
+        fails++;
+        if (e?.code === 'RATE_LIMITED' || fails >= 2) {
+          pauseUntil = Date.now() + (e?.code === 'RATE_LIMITED' ? 15 : 3) * 60000;
+          fails = 0;
+          if (!warned && e?.code === 'RATE_LIMITED') { warned = true; toast('A voz do Gemini atingiu o limite da sua chave por agora. Uso a voz do aparelho por alguns minutos.', 'info'); }
+        }
+        throw e;
+      }
+    };
+    const COMMON = ['Um instante.', 'Peraí, deixa eu pensar.', 'Pode falar.', 'Recalculando a rota.', 'Rota cancelada.'];
+    let warmedFor = '';
+    const prewarm = async () => {
+      const v = settings.get('assistant.geminiVoiceName', 'Kore') || 'Kore';
+      if (warmedFor === v || !voice.extSpeaker.enabled()) return;
+      warmedFor = v;
+      for (const t of COMMON) {
+        if (cache.has(`${v}|${t}`)) continue;
+        try { cache.set(`${v}|${t}`, await ai.tts(t, { voice: v, timeoutMs: 12000 })); } catch { break; }
+      }
+    };
     voice.extSpeaker = {
-      enabled: () => !!settings.get('assistant.geminiVoice', false) && !!ai.geminiKey && connectivity.online,
+      enabled: () => !!settings.get('assistant.geminiVoice', false) && !!ai.geminiKey && connectivity.online && Date.now() > pauseUntil,
       async say(text) {
         const v = settings.get('assistant.geminiVoiceName', 'Kore') || 'Kore';
         const k = `${v}|${text}`;
@@ -166,12 +196,13 @@ async function boot() {
         if (!a) {
           ctlNow?.abort();
           const ctl = (ctlNow = new AbortController());
-          a = await ai.tts(text, { voice: v, timeoutMs: 4500, signal: ctl.signal });
+          a = await fetchVoice(text, v, text.length <= 80 ? 3500 : 5000, ctl.signal);
           if (text.length <= 160) { cache.set(k, a); if (cache.size > 40) cache.delete(cache.keys().next().value); }
         }
         if (window.BoltNative?.playPcm) await window.BoltNative.playPcm(a.b64, a.rate);
         else await playWeb(a.b64, a.rate);
       },
+      prewarm,
       stop() {
         ctlNow?.abort();
         try { window.BoltNative?.stopPcm?.(); } catch { /* ignora */ }
@@ -180,16 +211,23 @@ async function boot() {
     };
   }
 
+  // Prepara as falas curtas mais usadas na voz do Gemini (respostas instantâneas depois).
+  setTimeout(() => voice.extSpeaker?.prewarm?.(), 8000);
+  settings.on('change', (p) => { if (p === 'assistant.geminiVoice' || p === 'assistant.geminiVoiceName') setTimeout(() => voice.extSpeaker?.prewarm?.(), 1500); });
+
   /* ---------- navegação (mapa do Bolt e Waze) ---------- */
   const navSvc = new NavService({
     speak: (t) => voice.speak(t),
     getSetting,
+    setSetting: (p, v) => settings.set(p, v),
     openExternal: (url) => {
       try { if (window.BoltNative?.openExternal) return !!window.BoltNative.openExternal(url); } catch { /* segue */ }
       try { window.open(url, '_blank'); return true; } catch { return false; }
     },
   });
   ctx.nav = navSvc;
+  // Velocidade do OBD2 ajuda o mapa a saber quando o carro está parado (o GPS da central "pula").
+  navSvc.speedHint = () => (engine.source === 'obd' ? engine.value('speed') : null);
   // Pedidos falados: "me leva para…", "abre no Waze para…", "cancela a rota", "quanto falta".
   assistant.navigate = async (nv) => {
     if (nv.kind === 'cancel') return navSvc.cancel({ silent: true }) ? 'Rota cancelada.' : 'Não tem nenhuma rota ativa.';
@@ -202,8 +240,9 @@ async function boot() {
     }
     if (nv.app === 'waze') {
       // tenta achar o lugar para mandar a coordenada certa; se não achar, manda o texto pro Waze buscar
-      let dest = nv.dest;
-      try { const list = await navSvc.search(nv.dest); if (list[0]) dest = list[0]; } catch { /* usa o texto */ }
+      let dest = navSvc.findSaved(nv.dest) || nv.dest;
+      if (typeof dest === 'string') { try { const list = await navSvc.search(nv.dest); if (list[0]) dest = list[0]; } catch { /* usa o texto */ } }
+      if (typeof dest !== 'string') navSvc.addRecent(dest);
       navSvc.openWaze(dest);
       return `Abrindo o Waze para ${typeof dest === 'string' ? dest : dest.title}.`;
     }

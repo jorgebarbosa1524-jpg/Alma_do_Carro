@@ -148,8 +148,9 @@ export function mountMap(root, ctx) {
     const headingUp = settings.get('nav.headingUp', true) && follow;
     const hd = nav.pos?.heading;
     const want = headingUp && Number.isFinite(hd) ? -hd : 0;
-    // gira pelo caminho mais curto
+    // gira pelo caminho mais curto; mudanças pequenas são ignoradas (menos tremida e mais leve)
     let d = ((want - rot) % 360 + 540) % 360 - 180;
+    if (Math.abs(d) < 6 && mapEl.classList.contains('is-rot') === headingUp) return;
     rot += d;
     if (mapEl.classList.contains('is-rot') !== headingUp) {
       mapEl.classList.toggle('is-rot', headingUp);
@@ -181,7 +182,7 @@ export function mountMap(root, ctx) {
   function centerOnCar(force) {
     if (!map || !nav.pos || (!follow && !force)) return;
     const z = nav.route ? ((nav.pos.speed || 0) > 80 ? 15.5 : 17) : Math.max(map.getZoom(), 15);
-    map.setView([nav.pos.lat, nav.pos.lon], force ? z : (nav.route ? z : map.getZoom()), { animate: true });
+    map.setView([nav.pos.lat, nav.pos.lon], force ? z : (nav.route ? z : map.getZoom()), { animate: !force, duration: 0.4, easeLinearity: 1 });
   }
 
   function drawRoute(r) {
@@ -242,13 +243,59 @@ export function mountMap(root, ctx) {
         results.append(h('li', { class: 'mapv-r' },
           h('button', { type: 'button', class: 'mapv-r-main', on: { click: () => start(r) } },
             h('strong', {}, r.title), h('small', {}, [r.sub, r.d != null ? fmtDist(r.d) : ''].filter(Boolean).join(' · '))),
+          starBtn(r),
           h('button', { type: 'button', class: 'mapv-r-go', on: { click: () => start(r) } }, 'Ir'),
-          h('button', { type: 'button', class: 'mapv-r-waze', title: 'Abrir no Waze', on: { click: () => { results.hidden = true; nav.openWaze(r); } } }, 'Waze')));
+          h('button', { type: 'button', class: 'mapv-r-waze', title: 'Abrir no Waze', on: { click: () => { results.hidden = true; nav.addRecent(r); nav.openWaze(r); } } }, 'Waze')));
       }
     } catch (e) {
       clear(results).append(h('li', { class: 'mapv-r-info' }, `Erro na busca: ${e.message}. Confira a internet.`));
     }
   }
+
+  /* ---------- favoritos e histórico ---------- */
+  function starBtn(r) {
+    const b = h('button', { type: 'button', class: 'mapv-r-star', 'aria-label': 'Favoritar', title: 'Favoritar' });
+    const paint = () => { const on = nav.isFav(r); b.textContent = on ? '★' : '☆'; b.classList.toggle('is-on', on); b.title = on ? 'Tirar dos favoritos' : 'Salvar nos favoritos'; };
+    b.addEventListener('click', (e) => { e.stopPropagation(); nav.toggleFav(r); paint(); });
+    paint();
+    return b;
+  }
+
+  /** Lista de favoritos e recentes (aparece ao tocar na busca vazia). */
+  function showPlaces() {
+    const favs = nav.favorites();
+    const recs = nav.recents().filter((r) => !nav.isFav(r));
+    clear(results);
+    if (!favs.length && !recs.length) {
+      results.append(h('li', { class: 'mapv-r-info' }, 'Os lugares que você buscar aparecem aqui. Toque na ☆ para salvar nos favoritos.'));
+      results.hidden = false;
+      return;
+    }
+    const item = (r, { fav }) => {
+      const nameIn = h('input', { class: 'mapv-r-rename', value: r.name || '', placeholder: 'Nome (ex.: Casa, Trabalho)', hidden: true, on: {
+        keydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); nameIn.blur(); } },
+        blur: () => { nav.renameFav(r, nameIn.value); showPlaces(); },
+      } });
+      return h('li', { class: 'mapv-r' },
+        h('button', { type: 'button', class: 'mapv-r-main', on: { click: () => start({ ...r, title: r.name || r.title }) } },
+          h('strong', {}, (fav ? '★ ' : '🕘 ') + (r.name || r.title)), h('small', {}, r.name ? [r.title, r.sub].filter(Boolean).join(' · ') : r.sub || '')),
+        nameIn,
+        fav ? h('button', { type: 'button', class: 'mapv-r-star', title: 'Dar um nome (ex.: Casa)', on: { click: (e) => { e.stopPropagation(); nameIn.hidden = false; nameIn.focus(); } } }, '✎') : starBtn(r),
+        h('button', { type: 'button', class: 'mapv-r-go', on: { click: () => start({ ...r, title: r.name || r.title }) } }, 'Ir'),
+        h('button', { type: 'button', class: 'mapv-r-waze', on: { click: () => { results.hidden = true; nav.openWaze(r); } } }, 'Waze'),
+        h('button', { type: 'button', class: 'mapv-r-del', 'aria-label': 'Apagar', title: fav ? 'Tirar dos favoritos' : 'Apagar do histórico', on: { click: (e) => { e.stopPropagation(); if (fav) nav.toggleFav(r); else nav.removeRecent(r); showPlaces(); } } }, '✕'));
+    };
+    if (favs.length) { results.append(h('li', { class: 'mapv-r-head' }, 'Favoritos')); favs.forEach((r) => results.append(item(r, { fav: true }))); }
+    if (recs.length) {
+      results.append(h('li', { class: 'mapv-r-head' }, h('span', {}, 'Recentes'), h('button', { type: 'button', class: 'mapv-r-clear', on: { click: () => { nav.clearRecents(); showPlaces(); } } }, 'Limpar')));
+      recs.forEach((r) => results.append(item(r, { fav: false })));
+    }
+    results.hidden = false;
+  }
+  input.addEventListener('focus', () => { if (!input.value.trim() || results.hidden) showPlaces(); });
+  input.addEventListener('input', () => { if (!input.value.trim()) showPlaces(); });
+  const placesBtn = h('button', { type: 'button', class: 'mapv-ibtn', 'aria-label': 'Favoritos e recentes', title: 'Favoritos e recentes', on: { click: () => (results.hidden ? showPlaces() : (results.hidden = true)) } }, '★');
+  form.insertBefore(placesBtn, goBtn);
 
   async function start(dest) {
     results.hidden = true;

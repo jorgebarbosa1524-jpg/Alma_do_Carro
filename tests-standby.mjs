@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { VoiceService, extractAfterWake, isBareWake } from './voice.js';
 import { matchCommand } from './assistant.js';
-import { matchNav } from './nav-service.js';
+import { matchNav, NavService } from './nav-service.js';
 
 const tests = [];
 const test = (n, f) => tests.push({ n, f });
@@ -172,6 +172,29 @@ test('voz do Gemini: fala, avisa quando termina e cai para a voz do aparelho se 
   v.speak('rota recalculada');
   await sleep(60);
   assert.deepEqual(spoken, ['rota recalculada'], 'caiu para a voz do aparelho');
+});
+
+test('mapa: favoritos, histórico e GPS parado não gira', () => {
+  const st = {};
+  let cb;
+  const nav = new NavService({ speak() {}, getSetting: (p, d) => st[p] ?? d, setSetting: (p, v) => { st[p] = v; }, geo: { watchPosition: (f) => { cb = f; return 1; }, clearWatch() {} } });
+  const casa = { title: 'Rua Biguá, 100', sub: 'Curitiba', lat: -25.4, lon: -49.2 };
+  nav.addRecent(casa);
+  nav.addRecent({ title: 'Padaria', lat: -25.41, lon: -49.21 });
+  assert.equal(nav.recents().length, 2);
+  nav.toggleFav(casa);
+  nav.renameFav(casa, 'Casa');
+  assert.equal(nav.findSaved('casa').title, 'Rua Biguá, 100');
+  nav.removeRecent({ lat: -25.41, lon: -49.21 });
+  assert.equal(nav.recents().length, 1);
+  // parado: GPS pulando 10-20 m para os lados não muda posição nem direção
+  nav.speedHint = () => 0;
+  nav.startGps();
+  cb({ coords: { latitude: -25.4, longitude: -49.2, accuracy: 15, speed: 0 }, timestamp: 1000 });
+  const p0 = { ...nav.pos };
+  for (let i = 0; i < 8; i++) cb({ coords: { latitude: -25.4 + (i % 2 ? 1 : -1) * 0.00012, longitude: -49.2 + (i % 3 ? 0.0001 : -0.0001), accuracy: 15, speed: 0 }, timestamp: 2000 + i * 1000 });
+  assert.equal(nav.pos.lat, p0.lat);
+  assert.equal(nav.pos.heading, p0.heading);
 });
 
 test('comandos de voz do modo espera', () => {

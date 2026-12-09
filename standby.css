@@ -95,3 +95,11 @@ html.standby-on, html.standby-on body { overflow: hidden; }
 .sb-music { position: absolute; top: calc(env(safe-area-inset-top) + 14px); right: calc(env(safe-area-inset-right) + 84px); z-index: 3; width: 58px; height: 58px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .06); color: rgba(200, 214, 228, .75); font-size: 26px; cursor: pointer; }
 .sb-player { position: absolute; top: calc(env(safe-area-inset-top) + 80px); right: 14px; z-index: 5; }
 .sb-player .mp-panel { position: static; }
+
+/* atalhos ao lado do Jeep: coluna na lateral esquerda, sem cobrir o Jeep */
+.sb-dock { position: absolute; left: calc(env(safe-area-inset-left) + 14px); top: 50%; transform: translateY(-40%); z-index: 3; display: flex; flex-direction: column; gap: 12px; }
+.sb-dock-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 96px; height: 84px; border: 1px solid rgba(255, 255, 255, .08); border-radius: 20px; background: rgba(255, 255, 255, .06); color: rgba(220, 232, 244, .85); font-size: 14px; font-weight: 700; cursor: pointer; }
+.sb-dock-btn:active { transform: scale(.95); background: rgba(62, 226, 255, .18); }
+.sb-dock-btn svg { width: 30px; height: 30px; color: #3EE2FF; }
+@media (max-height: 560px) { .sb-dock { gap: 6px; } .sb-dock-btn { height: 64px; width: 84px; font-size: 12px; } }
+@media (max-aspect-ratio: 1/1) { .sb-dock { top: auto; bottom: 90px; transform: none; flex-direction: row; left: 50%; translate: -50% 0; } .sb-dock-btn { width: 70px; height: 64px; font-size: 11px; } }

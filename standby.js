@@ -19,9 +19,9 @@ const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-r
 
 export class StandbyMode extends Emitter {
   /** @param {{assistant:any, voice:any, alerts:any, settings:any, openAlerts?:()=>void}} deps */
-  constructor({ assistant, voice, alerts, settings, openAlerts = () => {} }) {
+  constructor({ assistant, voice, alerts, settings, openAlerts = () => {}, go = null }) {
     super();
-    Object.assign(this, { assistant, voice, alerts, settings, openAlerts });
+    Object.assign(this, { assistant, voice, alerts, settings, openAlerts, go });
     this.active = false;
     this.root = null;
     this.lastActivity = Date.now();
@@ -79,13 +79,21 @@ export class StandbyMode extends Emitter {
     // Música na tela do Jeep: um botão discreto abre o player por cima, sem sair da tela.
     this.player = createMediaPlayer();
     this.musicBtn = this.player ? h('button', { type: 'button', class: 'sb-music', 'aria-label': 'Música e rádio', on: { click: (e) => { e.stopPropagation(); this.player.toggle(); } } }, '♪') : null;
+    // Atalhos ao lado do Jeep (não cobrem nem diminuem o Jeep): vai direto para a função.
+    const dockBtn = (icon, label, fn) => h('button', { type: 'button', class: 'sb-dock-btn', 'aria-label': label, on: { click: (e) => { e.stopPropagation(); fn(); } } }, ic(icon, 30), h('span', {}, label));
+    this.dock = h('nav', { class: 'sb-dock', 'aria-label': 'Atalhos' },
+      dockBtn('pin', 'Mapa', () => this.go?.('map')),
+      this.player ? dockBtn('play', 'Música', () => this.player.toggle()) : null,
+      dockBtn('trips', 'Relatório', () => this.go?.('trips')),
+      dockBtn('diagnostics', 'Carro', () => this.go?.('diagnostics')),
+      dockBtn('panel', 'Painel', () => this.exit()));
     this.exitBtn = h('button', { type: 'button', class: 'sb-exit', 'aria-label': 'Sair da tela de descanso', on: { click: () => this.exit() } }, ic('panel', 18), h('span', {}, 'Painel'));
     this.hint = h('p', { class: 'sb-hint' }, ic('chevron-up', 18), h('span', {}, 'Dois toques: liga/desliga o microfone · deslize para cima para sair'));
     this.state = h('p', { class: 'sb-state' });
 
     this.root = h('div', { class: 'standby', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Modo espera do Bolt', hidden: true },
       h('div', { class: 'sb-bg', 'aria-hidden': 'true' }),
-      this.state, this.micBtn, this.musicBtn, this.player ? h('div', { class: 'sb-player' }, this.player.panel) : null, h('div', { class: 'sb-topleft' }, this.exitBtn, quitButton('sb-exit sb-quit')), this.faceBox, this.micFlash, this.caption, this.alertChip,
+      this.state, this.micBtn, this.musicBtn, this.dock, this.player ? h('div', { class: 'sb-player' }, this.player.panel) : null, h('div', { class: 'sb-topleft' }, this.exitBtn, quitButton('sb-exit sb-quit')), this.faceBox, this.micFlash, this.caption, this.alertChip,
       h('div', { class: 'sb-bar' }, this.hint));
     document.body.append(this.root);
 

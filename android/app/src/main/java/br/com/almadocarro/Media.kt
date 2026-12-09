@@ -131,6 +131,40 @@ object Media {
         return arr.toString()
     }
 
+    /** Toca direto o que foi pedido (artista, música, rádio) no app escolhido: "Bolt, toca Legião Urbana". */
+    fun playSearch(app: String, query: String): String {
+        val pkg = when (app) {
+            "youtube_music" -> "com.google.android.apps.youtube.music"
+            "deezer" -> "deezer.android.app"
+            else -> "com.spotify.music"
+        }
+        val has = try { ctx.packageManager.getPackageInfo(pkg, 0); true } catch (_: Throwable) { false }
+        if (!has) return "não instalado"
+        return try {
+            val i = Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+                .setPackage(pkg)
+                .putExtra(android.app.SearchManager.QUERY, query)
+                .putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ctx.startActivity(i)
+            "ok"
+        } catch (_: Throwable) {
+            try {
+                val uri = if (pkg == "com.spotify.music") android.net.Uri.parse("spotify:search:" + android.net.Uri.encode(query)) else android.net.Uri.parse("https://music.youtube.com/search?q=" + android.net.Uri.encode(query))
+                ctx.startActivity(Intent(Intent.ACTION_VIEW, uri).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                "aberto"
+            } catch (_: Throwable) { "erro" }
+        }
+    }
+
+    /** Abre a busca de vídeo no YouTube (o Bolt só chama com o carro parado). */
+    fun video(query: String): Boolean = try {
+        val i = Intent(Intent.ACTION_SEARCH).setPackage("com.google.android.youtube").putExtra(android.app.SearchManager.QUERY, query).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ctx.startActivity(i); true
+    } catch (_: Throwable) {
+        try { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/results?search_query=" + android.net.Uri.encode(query))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true } catch (_: Throwable) { false }
+    }
+
     fun launch(pkg: String): Boolean = try {
         val i = ctx.packageManager.getLaunchIntentForPackage(pkg) ?: return false
         ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

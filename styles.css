@@ -605,3 +605,11 @@ select.input { appearance: none; padding-right: 30px; background-image: linear-g
 .mem-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
 .mem-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow: auto; }
 .mem-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }
+
+/* números maiores no relatório e no player */
+.view-report .stat strong { font-size: 30px; }
+.view-report .stat small { font-size: 14px; }
+.view-report .stat span { font-size: 14px !important; }
+.rep-cmprow strong { font-size: 20px; }
+.mp-pill-title { font-size: 15px; }
+.mp-title { font-size: 19px; }

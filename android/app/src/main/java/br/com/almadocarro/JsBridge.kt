@@ -60,6 +60,8 @@ class JsBridge {
     @JavascriptInterface fun mediaApps(): String = try { Media.apps() } catch (_: Throwable) { "[]" }
     @JavascriptInterface fun mediaLaunch(pkg: String): Boolean = Media.launch(pkg)
     @JavascriptInterface fun mediaRequestAccess() = Media.requestAccess()
+    @JavascriptInterface fun mediaPlaySearch(app: String, q: String): String = try { Media.playSearch(app, q) } catch (_: Throwable) { "erro" }
+    @JavascriptInterface fun mediaVideo(q: String): Boolean = Media.video(q)
 
     @JavascriptInterface fun aaEnabled(): Boolean = Alma.web.aaEnabled()
     @JavascriptInterface fun setAaEnabled(on: Boolean) {

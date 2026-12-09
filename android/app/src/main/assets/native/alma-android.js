@@ -290,6 +290,8 @@
       apps: function () { try { return JSON.parse(A.mediaApps() || '[]'); } catch (e) { return []; } },
       launch: function (p) { try { return !!A.mediaLaunch(String(p)); } catch (e) { return false; } },
       requestAccess: function () { try { A.mediaRequestAccess(); } catch (e) { /* ignora */ } },
+      playSearch: function (app, q) { try { return String(A.mediaPlaySearch(String(app || 'spotify'), String(q))); } catch (e) { return 'erro'; } },
+      video: function (q) { try { return !!A.mediaVideo(String(q)); } catch (e) { return false; } },
     },
     aa: function (on) { try { if (on === undefined) return !!A.aaEnabled(); A.setAaEnabled(!!on); return !!on; } catch (e) { return false; } },
     openInternet: function () { try { A.openInternet(); } catch (e) { /* ignora */ } },

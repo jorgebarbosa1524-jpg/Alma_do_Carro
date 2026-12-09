@@ -500,6 +500,28 @@ async function boot() {
       },
     },
     {
+      name: 'tocar_musica', description: 'Toca direto uma música, artista, álbum, playlist ou estilo pedido. app: spotify (padrão), youtube_music ou deezer. Só o som: serve também quando a pessoa quer "ouvir" algo do YouTube dirigindo.',
+      input_schema: { type: 'object', properties: { busca: { type: 'string' }, app: { type: 'string', enum: ['spotify', 'youtube_music', 'deezer'] } }, required: ['busca'] },
+      run: ({ busca, app = 'spotify' }) => {
+        const m = window.BoltNative?.media;
+        if (!m?.playSearch) return 'Só funciona no app Android.';
+        let r = m.playSearch(app, String(busca));
+        if (r === 'não instalado' && app === 'spotify') r = m.playSearch('youtube_music', String(busca));
+        return r === 'ok' ? `Tocando "${busca}".` : r === 'aberto' ? `Abri a busca de "${busca}" no app; toque no primeiro resultado.` : r === 'não instalado' ? 'Esse app não está instalado na central.' : 'Não consegui abrir o app de música.';
+      },
+    },
+    {
+      name: 'abrir_video', description: 'Abre vídeo no YouTube. SÓ funciona com o carro parado (segurança). Andando, ofereça tocar só o som com tocar_musica.',
+      input_schema: { type: 'object', properties: { busca: { type: 'string' } }, required: ['busca'] },
+      run: ({ busca }) => {
+        const sp = engine.source === 'obd' ? engine.value('speed') : navSvc.pos?.speed;
+        if (sp != null && sp > 3) return 'RECUSADO: o carro está andando. Vídeo só com o carro parado. Ofereça tocar só o som.';
+        const m = window.BoltNative?.media;
+        if (!m?.video) return 'Só funciona no app Android.';
+        return m.video(String(busca)) ? `Abrindo "${busca}" no YouTube.` : 'Não consegui abrir o YouTube.';
+      },
+    },
+    {
       name: 'abrir_tela', description: 'Abre uma tela do Bolt. tela_cheia_bolt = o rosto do carro em tela cheia (modo de descanso).',
       input_schema: { type: 'object', properties: { tela: { type: 'string', enum: ['painel', 'mapa', 'relatorio', 'garagem', 'diagnostico', 'manutencao', 'configuracoes', 'tela_cheia_bolt'] } }, required: ['tela'] },
       run: ({ tela }) => {
@@ -616,7 +638,7 @@ async function boot() {
   };
 
   /* ---------- modo espera: protetor de tela com a cara do Bolt ---------- */
-  const standby = new StandbyMode({ assistant, voice, alerts, settings, openAlerts: () => openAlertsPanel(ctx) });
+  const standby = new StandbyMode({ assistant, voice, alerts, settings, openAlerts: () => openAlertsPanel(ctx), go: (route) => { standby.exit(); ctx.navigate(route); } });
   ctx.standby = standby;
   standby.start();
   assistant.on('command', ({ name }) => {

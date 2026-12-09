@@ -88,3 +88,23 @@
 .mapv-limit.is-over { animation: mapvBlink 1s infinite; }
 @keyframes mapvBlink { 50% { background: #E0202E; color: #fff; } }
 .mapv-alert { position: absolute; left: 50%; top: 40%; transform: translateX(-50%); z-index: 6; max-width: 80%; padding: 12px 20px; border-radius: 16px; background: rgba(224, 32, 46, .94); color: #fff; font-size: 20px; font-weight: 800; text-align: center; box-shadow: 0 8px 26px rgba(0,0,0,.5); }
+
+/* números maiores (leitura fácil com óculos de perto) */
+.mapv-stats { gap: 6px; padding: 8px 10px; border-radius: 20px; }
+.mapv-stat { min-width: 118px; padding: 4px 14px; }
+.mapv-stat small { font-size: 14px; font-weight: 700; color: #9fb6c8; }
+.mapv-stat span { font-size: 38px; line-height: 1.05; letter-spacing: -.01em; }
+.mapv-stat em { font-size: 16px; }
+.mapv-eta small:last-child { font-size: 15px; font-weight: 700; }
+.mapv-turn { padding: 14px 20px; border-radius: 20px; }
+.mapv-turn-dist { font-size: 42px; }
+.mapv-turn-text { font-size: 21px; font-weight: 600; }
+.mapv-turn-ico { width: 64px; height: 64px; }
+.mapv-turn-ico svg { width: 56px; height: 56px; }
+.mapv-q { font-size: 19px; height: 48px; }
+.mapv-r-main strong { font-size: 18px; }
+.mapv-r-main small { font-size: 14px; }
+.mapv-limit { width: 78px; height: 78px; font-size: 30px; border-width: 7px; }
+.mapv-alert { font-size: 26px; }
+.mapv-pill { height: 48px; font-size: 16px; }
+@media (max-width: 900px) { .mapv-stat { min-width: 90px; padding: 4px 8px; } .mapv-stat span { font-size: 28px; } .mapv-stat small { font-size: 12px; } }

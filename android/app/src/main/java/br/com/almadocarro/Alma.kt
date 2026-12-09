@@ -54,8 +54,10 @@ object Alma {
         }
         try {
             CarConnection(application).type.observeForever { type ->
-                carConnected = type == CarConnection.CONNECTION_TYPE_PROJECTION ||
-                    type == CarConnection.CONNECTION_TYPE_NATIVE
+                // Android Auto desligado nas configurações: o Bolt ignora o carro "conectado"
+                // (no celular do Jean aparecia a tela preta "aberto na multimídia" sem multimídia).
+                carConnected = (type == CarConnection.CONNECTION_TYPE_PROJECTION ||
+                    type == CarConnection.CONNECTION_TYPE_NATIVE) && web.aaEnabled()
             }
         } catch (e: Throwable) {
             Log.w(TAG, "CarConnection indisponível", e)

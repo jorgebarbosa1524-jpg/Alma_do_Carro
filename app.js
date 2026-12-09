@@ -235,6 +235,15 @@ async function boot() {
   trips.getGps = () => (settings.get('trips.gps', true) ? navSvc.pos : null);
   if (settings.get('trips.gps', true)) setTimeout(() => navSvc.startGps(), 4000);
 
+  // Internet: ao abrir o Bolt sem internet (ex.: central esperando o roteador do celular),
+  // abre a tela de Wi-Fi da central uma vez para conectar rápido.
+  setTimeout(() => {
+    const nb = window.BoltNative;
+    if (!nb?.hasInternet || !settings.get('net.autoOpen', true) || nb.hasInternet()) return;
+    toast('Sem internet. Abrindo o Wi-Fi para conectar (roteador do celular).', 'warn', 6000);
+    nb.openInternet();
+  }, 12000);
+
   // Simulação/Laboratório saiu do app: se estava ligada de antes, desliga.
   try { if (engine.source === 'simulation') ds.stopSimulation(); } catch { /* ignora */ }
 
@@ -318,7 +327,8 @@ async function boot() {
   const mascot = createMascot({ size: 30, state: assistant.state });
   const vehicleLabel = h('span', { class: 'hd-vehicle' });
   const srcPill = h('span', { class: 'hd-src' });
-  const netPill = h('span', { class: 'hd-net' });
+  // tocar no indicador de rede sem internet abre o Wi-Fi da central
+  const netPill = h('span', { class: 'hd-net', role: 'button', title: 'Internet', on: { click: () => { if (!connectivity.online || window.BoltNative?.hasInternet?.() === false) window.BoltNative?.openInternet?.(); } } });
   const bellCount = h('span', { class: 'bell-count', hidden: true });
   const bell = h('button', { type: 'button', class: 'icon-btn icon-btn-ghost bell', 'aria-label': 'Alertas', on: { click: () => openAlertsPanel(ctx) } }, ic('bell', 20), bellCount);
   const obdBtn = h('button', { type: 'button', class: 'icon-btn icon-btn-ghost obd-btn', 'aria-label': 'Conexão OBD2', on: { click: () => openObdDialog(ctx) } }, ic('obd', 20));

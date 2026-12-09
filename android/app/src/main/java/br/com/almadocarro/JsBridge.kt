@@ -61,6 +61,31 @@ class JsBridge {
     @JavascriptInterface fun mediaLaunch(pkg: String): Boolean = Media.launch(pkg)
     @JavascriptInterface fun mediaRequestAccess() = Media.requestAccess()
 
+    @JavascriptInterface fun aaEnabled(): Boolean = Alma.web.aaEnabled()
+    @JavascriptInterface fun setAaEnabled(on: Boolean) {
+        Alma.app.getSharedPreferences("alma", 0).edit().putBoolean("aa_enabled", on).apply()
+        if (!on) Alma.main.post { Alma.web.releaseCar() }
+    }
+
+    /** Abre a tela de internet (Wi-Fi) do aparelho. */
+    @JavascriptInterface fun openInternet() {
+        Alma.main.post {
+            val ctx = Alma.activity ?: Alma.app
+            val i = if (android.os.Build.VERSION.SDK_INT >= 29) android.content.Intent(android.provider.Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
+                else android.content.Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)
+            try { ctx.startActivity(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Throwable) {
+                try { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_WIFI_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Throwable) { }
+            }
+        }
+    }
+
+    /** Há internet de verdade agora (rede validada)? */
+    @JavascriptInterface fun hasInternet(): Boolean = try {
+        val cm = Alma.app.getSystemService(android.net.ConnectivityManager::class.java)
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+    } catch (_: Throwable) { true }
+
     /** Botão "Encerrar" do painel. */
     @JavascriptInterface
     fun quitApp() = Alma.quit()

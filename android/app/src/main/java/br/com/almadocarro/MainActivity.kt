@@ -49,12 +49,18 @@ class MainActivity : AppCompatActivity() {
 
         val root = FrameLayout(this)
         root.setBackgroundColor(0xFF070B11.toInt())
+        // Só aparece se o painel estiver na tela do Android Auto. Tocar traz o painel de volta para cá.
         val note = TextView(this).apply {
-            text = "O painel está aberto na tela da multimídia (Android Auto)."
+            text = "O painel está na tela do Android Auto.\n\nToque aqui para trazer para esta tela."
             setTextColor(0xFFB8C7D9.toInt())
             textSize = 18f
             gravity = Gravity.CENTER
             setPadding(48, 48, 48, 48)
+            setOnClickListener {
+                getSharedPreferences("alma", 0).edit().putBoolean("aa_enabled", false).apply()
+                Alma.web.releaseCar()
+                Alma.web.attachActivity(container)
+            }
         }
         root.addView(note, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         container = FrameLayout(this)

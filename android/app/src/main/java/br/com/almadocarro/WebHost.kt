@@ -167,7 +167,20 @@ class WebHost(private val app: Application) {
         return minOf(dpi.coerceAtLeast(80), fit).coerceIn(80, 480)
     }
 
+    /** Android Auto desligado (padrão agora): o painel nunca sai da tela do celular/central. */
+    fun aaEnabled(): Boolean = Alma.app.getSharedPreferences("alma", 0).getBoolean("aa_enabled", false)
+
+    /** Traz o painel de volta para a tela do aparelho (larga a tela do carro, se estiver presa). */
+    fun releaseCar() {
+        val old = carTarget
+        carTarget = null
+        carSurface = null
+        route()
+        old?.release()
+    }
+
     fun setCarSurface(surface: Surface?, width: Int, height: Int, dpi: Int) {
+        if (surface != null && !aaEnabled()) { if (carTarget != null) releaseCar(); return }
         if (surface == null || width <= 0 || height <= 0) {
             carSurface = null
             val old = carTarget

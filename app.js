@@ -463,6 +463,7 @@ async function boot() {
   soul.start();
 
   /* ---------- ferramentas do Claude: ele comanda o Bolt pela conversa ---------- */
+  let clearPending = null; // leitura recente de falhas (pré-requisito para apagar por voz)
   const say1 = (x) => (typeof x === 'string' ? x : JSON.stringify(x));
   const ROUTE_OF = { painel: 'panel', mapa: 'map', relatorio: 'trips', garagem: 'garage', diagnostico: 'diagnostics', manutencao: 'maintenance', configuracoes: 'settings' };
   const findApp = (rx) => { try { return (window.BoltNative?.media?.apps() || []).find((a) => rx.test(`${a.label} ${a.pkg}`)); } catch { return null; } };
@@ -519,6 +520,39 @@ async function boot() {
       run: async ({ tipo }) => { const r = await assistant.checkup(tipo, { tone: assistant.tone, driver: assistant.driver }); if (r?.emotion) assistant.feel(r.emotion); return `${r?.spoken || ''}\n${r?.report || ''}`.trim() || 'Checagem sem resultado.'; },
     },
     {
+      name: 'ler_falhas', description: 'Lê agora pelo OBD2 os códigos de falha (atuais, pendentes e permanentes), a luz de injeção (MIL) e o freeze frame, com a descrição de cada código.',
+      input_schema: { type: 'object', properties: {} },
+      run: async () => {
+        if (engine.source !== 'obd') return 'O OBD2 não está conectado agora.';
+        const r = await diag.scan();
+        const lines = r.entries.map((e) => `${e.code} (${e.status === 'current' ? 'atual' : e.status === 'pending' ? 'pendente' : e.status === 'permanent' ? 'permanente' : e.status}): ${e.description || 'sem descrição'}${e.recurrent ? ' — já apareceu antes' : ''}`);
+        let t = `Luz de injeção: ${r.milOn == null ? 'desconhecida' : r.milOn ? 'ACESA' : 'apagada'}. `;
+        t += lines.length ? `Códigos: ${lines.join('; ')}.` : 'Nenhum código de falha.';
+        if (r.freezeFrame?.dtc) t += ` Freeze frame do ${r.freezeFrame.dtc}: ${JSON.stringify(r.freezeFrame.params || {}).slice(0, 600)}.`;
+        clearPending = { at: Date.now(), codes: r.entries.map((e) => e.code) };
+        return t;
+      },
+    },
+    {
+      name: 'apagar_falhas', description: 'Apaga os códigos de falha e a luz de injeção pelo OBD2 (modo 04). Regras: o carro precisa estar PARADO; antes você precisa ter lido as falhas (ler_falhas) e explicado ao motorista o que são e que apagar não conserta o defeito; só chame com confirmado=true depois que o motorista confirmar claramente em voz ("pode apagar", "confirmo"). O Bolt guarda uma cópia de tudo antes de apagar.',
+      input_schema: { type: 'object', properties: { confirmado: { type: 'boolean', description: 'true só depois da confirmação clara do motorista' } }, required: ['confirmado'] },
+      run: async ({ confirmado }) => {
+        if (engine.source !== 'obd') return 'O OBD2 não está conectado: não dá para apagar agora.';
+        const sp = engine.value('speed');
+        if (sp != null && sp > 2) return 'RECUSADO: o carro está andando. Só apago com o carro parado (de preferência motor ligado e parado, ou só a ignição ligada).';
+        if (!clearPending || Date.now() - clearPending.at > 5 * 60000) return 'Antes de apagar, leia as falhas com ler_falhas e explique ao motorista.';
+        if (confirmado !== true) return 'Peça a confirmação clara do motorista e chame de novo com confirmado=true.';
+        const snap = await diag.clearCodes({ confirmed: true });
+        clearPending = null;
+        const r = snap.result || {};
+        let t = `Apagado. Códigos apagados: ${(r.cleared || []).join(', ') || 'nenhum'}.`;
+        if (r.returned?.length) t += ` Voltaram na hora (defeito ativo, precisa de conserto): ${r.returned.join(', ')}.`;
+        if (r.newCodes?.length) t += ` Códigos novos depois de apagar: ${r.newCodes.join(', ')}.`;
+        t += ` Luz de injeção agora: ${r.milAfter == null ? 'desconhecida' : r.milAfter ? 'ainda acesa' : 'apagada'}. Os monitores de emissões zeraram e voltam rodando alguns dias. Uma cópia de tudo ficou salva no Diagnóstico.`;
+        return t;
+      },
+    },
+    {
       name: 'lembrar', description: 'Guarda um fato duradouro sobre o motorista ou o carro para conversas futuras (nome de pessoas, gostos, rotina, lugares, manutenção feita).',
       input_schema: { type: 'object', properties: { fato: { type: 'string' } }, required: ['fato'] },
       run: ({ fato }) => { const f = String(fato).trim().slice(0, 200); if (!f) return 'Nada para lembrar.'; const mem = (settings.get('ai.memory', []) || []).filter((x) => x !== f); settings.set('ai.memory', [...mem, f].slice(-60)); return 'Guardado na memória.'; },
@@ -534,6 +568,43 @@ async function boot() {
       run: () => { const ra = ctx.roadAlerts; if (!ra) return 'Indisponível.'; const p = navSvc.pos; const near = p ? ra.cameras.filter((c) => Math.hypot(c.lat - p.lat, c.lon - p.lon) < 0.03).length : 0; return `Limite da via: ${ra.limit ? `${ra.limit} km/h` : 'desconhecido'}. Radares cadastrados num raio de ~3 km: ${near}.`; },
     },
   ];
+  /* ---------- vigia de falhas: com o OBD2 ligado, olha os códigos de tempos em tempos ---------- */
+  {
+    let lastScan = 0, connectedAt = 0, known = null, busyScan = false;
+    setInterval(async () => {
+      if (engine.source !== 'obd' || busyScan || !settings.get('obd.watchDtcs', true)) { if (engine.source !== 'obd') connectedAt = 0; return; }
+      if (!connectedAt) connectedAt = Date.now();
+      const first = !lastScan || lastScan < connectedAt;
+      if (first ? Date.now() - connectedAt < 60000 : Date.now() - lastScan < 10 * 60000) return;
+      busyScan = true;
+      try {
+        const r = await diag.scan();
+        lastScan = Date.now();
+        const now = new Set(r.entries.filter((e) => e.status === 'current' || e.status === 'pending' || e.status === 'permanent').map((e) => e.code));
+        // códigos já avisados ficam salvos (não repete a cada partida); lembrete 1x por dia se continuarem
+        const vid = getVehicle()?.id || 'v';
+        if (known == null) known = new Set(settings.get(`obd.knownDtcs.${vid}`, []) || []);
+        const fresh = r.entries.filter((e) => now.has(e.code) && !known.has(e.code));
+        const remindKey = `obd.dtcReminder.${vid}`;
+        const today = new Date().toDateString();
+        if (!fresh.length && now.size && first && settings.get(remindKey, '') !== today) {
+          settings.set(remindKey, today);
+          assistant.say(`Lembrete: ${now.size > 1 ? `os códigos ${[...now].join(', ')} continuam` : `o código ${[...now][0]} continua`} registrado${now.size > 1 ? 's' : ''} no carro.`);
+        }
+        known = now;
+        settings.set(`obd.knownDtcs.${vid}`, [...now]);
+        if (fresh.length) {
+          const list = fresh.map((e) => `${e.code}${e.description ? `, ${e.description}` : ''}`).join('; ');
+          const claudeOn = !!ai.claudeKey && connectivity.online;
+          const msg = `Apareceu ${fresh.length > 1 ? 'código de falha novo' : 'um código de falha'}: ${list}.${r.milOn ? ' A luz de injeção está acesa.' : ''} ${claudeOn ? 'Quer que eu explique o que é e o que fazer?' : 'Veja em Diagnóstico.'}`;
+          toast(`Falha detectada: ${fresh.map((e) => e.code).join(', ')}`, 'warn', 8000);
+          assistant.say(msg);
+          clearPending = { at: Date.now(), codes: [...now] };
+        }
+      } catch { lastScan = Date.now(); } finally { busyScan = false; }
+    }, 15000);
+  }
+
   // Contexto extra para o Claude: onde está, rota e o que está tocando.
   assistant.extraContext = () => {
     const out = {};

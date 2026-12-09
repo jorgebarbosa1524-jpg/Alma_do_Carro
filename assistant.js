@@ -230,7 +230,10 @@ export class Assistant extends Emitter {
       return { text: t, local: true };
     }
     // Checagens pelo OBD2 ("faz uma checagem", "tem alguma falha?", "checa a bateria"...).
-    const ck = this.checkup ? matchCheck(q) : null;
+    // Com o Claude online, as checagens (e apagar códigos) passam por ele: ele usa as ferramentas,
+    // analisa o resultado e diz o que fazer. Sem ele, a checagem local de sempre.
+    const ckClaude = !!this.ai.claudeKey && this.connectivity.online;
+    const ck = this.checkup && !ckClaude ? matchCheck(q) : null;
     if (ck) {
       this.busy = true;
       this.#setTransient('thinking');

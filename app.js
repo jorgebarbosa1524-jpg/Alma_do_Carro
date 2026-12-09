@@ -452,6 +452,88 @@ async function boot() {
   ctx.soul = soul;
   soul.start();
 
+  /* ---------- ferramentas do Claude: ele comanda o Bolt pela conversa ---------- */
+  const say1 = (x) => (typeof x === 'string' ? x : JSON.stringify(x));
+  const ROUTE_OF = { painel: 'panel', mapa: 'map', relatorio: 'trips', garagem: 'garage', diagnostico: 'diagnostics', manutencao: 'maintenance', configuracoes: 'settings' };
+  const findApp = (rx) => { try { return (window.BoltNative?.media?.apps() || []).find((a) => rx.test(`${a.label} ${a.pkg}`)); } catch { return null; } };
+  assistant.toolbox = [
+    {
+      name: 'navegar_para', description: 'Traça rota até um destino. app="bolt" usa o mapa do próprio Bolt (curvas faladas); app="waze" abre o Waze já navegando (trânsito ao vivo e alertas da comunidade). Aceita favoritos salvos como "casa" ou "trabalho".',
+      input_schema: { type: 'object', properties: { destino: { type: 'string', description: 'Endereço, lugar ou nome do favorito' }, app: { type: 'string', enum: ['bolt', 'waze'] } }, required: ['destino'] },
+      run: async ({ destino, app = 'bolt' }) => say1(await assistant.navigate({ kind: 'go', dest: String(destino), app })),
+    },
+    { name: 'cancelar_rota', description: 'Encerra a rota ativa no mapa do Bolt.', input_schema: { type: 'object', properties: {} }, run: () => (navSvc.cancel({ silent: true }) ? 'Rota cancelada.' : 'Não havia rota ativa.') },
+    { name: 'status_rota', description: 'Quanto falta e horário de chegada da rota ativa.', input_schema: { type: 'object', properties: {} }, run: () => navSvc.statusText() },
+    {
+      name: 'buscar_lugar', description: 'Procura lugares perto do carro (ex.: posto de gasolina, farmácia, restaurante, endereço). Devolve nome, endereço e distância.',
+      input_schema: { type: 'object', properties: { texto: { type: 'string' } }, required: ['texto'] },
+      run: async ({ texto }) => {
+        const list = await navSvc.search(String(texto));
+        if (!list.length) return 'Nada encontrado.';
+        return list.slice(0, 5).map((r) => `${r.title}${r.sub ? ` (${r.sub})` : ''}${r.d != null ? `, a ${(r.d / 1000).toFixed(1)} km` : ''}`).join('; ');
+      },
+    },
+    {
+      name: 'musica', description: 'Controla a música/rádio da central: tocar, pausar, alternar, próxima, anterior, ou abrir o Spotify, o rádio ou outro app de música pelo nome.',
+      input_schema: { type: 'object', properties: { acao: { type: 'string', enum: ['tocar', 'pausar', 'alternar', 'proxima', 'anterior', 'abrir_spotify', 'abrir_radio', 'abrir_app', 'o_que_toca'] }, app: { type: 'string', description: 'Nome do app, para abrir_app' } }, required: ['acao'] },
+      run: ({ acao, app }) => {
+        const m = window.BoltNative?.media;
+        if (!m) return 'O controle de música só existe no app Android.';
+        const cmd = { tocar: 'play', pausar: 'pause', alternar: 'toggle', proxima: 'next', anterior: 'prev' }[acao];
+        if (cmd) { m.cmd(cmd); return 'Feito.'; }
+        if (acao === 'o_que_toca') { const st = m.state(); return st.title ? `${st.title}${st.artist ? ` de ${st.artist}` : ''} no ${st.app}${st.playing ? '' : ' (pausado)'}` : st.access ? 'Nada tocando agora.' : 'Sem acesso ao nome da música (falta ativar Acesso às notificações).'; }
+        const a = acao === 'abrir_spotify' ? findApp(/spotify/i) : acao === 'abrir_radio' ? findApp(/r[aá]dio|\bfm\b/i) : findApp(new RegExp(String(app || '').replace(/[^\p{L}\p{N} ]/gu, ''), 'i'));
+        if (!a) return 'Não encontrei esse app na central.';
+        m.launch(a.pkg);
+        return `Abrindo ${a.label}.`;
+      },
+    },
+    {
+      name: 'abrir_tela', description: 'Abre uma tela do Bolt. tela_cheia_bolt = o rosto do carro em tela cheia (modo de descanso).',
+      input_schema: { type: 'object', properties: { tela: { type: 'string', enum: ['painel', 'mapa', 'relatorio', 'garagem', 'diagnostico', 'manutencao', 'configuracoes', 'tela_cheia_bolt'] } }, required: ['tela'] },
+      run: ({ tela }) => {
+        if (tela === 'tela_cheia_bolt') { ctx.standby?.enter(); return 'Tela cheia aberta.'; }
+        ctx.standby?.exit?.();
+        ctx.navigate(ROUTE_OF[tela] || 'panel');
+        return `Tela ${tela} aberta.`;
+      },
+    },
+    {
+      name: 'relatorio', description: 'Relatório das viagens: km rodados, tempo, consumo, gasto, nota de direção. Períodos: hoje, ontem, semana, mes, ou comparar hoje com ontem.',
+      input_schema: { type: 'object', properties: { periodo: { type: 'string', enum: ['hoje', 'ontem', 'semana', 'mes', 'comparar_ontem'] } }, required: ['periodo'] },
+      run: ({ periodo }) => assistant.report(periodo === 'comparar_ontem' ? { kind: 'compare' } : periodo === 'semana' ? { kind: 'week' } : periodo === 'mes' ? { kind: 'month' } : { kind: 'day', when: periodo === 'ontem' ? 'yesterday' : 'today' }),
+    },
+    {
+      name: 'checar_carro', description: 'Faz uma checagem pelo OBD2 e devolve o relatório. tipos: completo, falhas (códigos/luz de injeção), monitores, freeze, bateria, arrefecimento, mistura, sensores, chassi, adaptador. Não apaga códigos.',
+      input_schema: { type: 'object', properties: { tipo: { type: 'string', enum: ['completo', 'falhas', 'monitores', 'freeze', 'bateria', 'arrefecimento', 'mistura', 'sensores', 'chassi', 'adaptador'] } }, required: ['tipo'] },
+      run: async ({ tipo }) => { const r = await assistant.checkup(tipo, { tone: assistant.tone, driver: assistant.driver }); if (r?.emotion) assistant.feel(r.emotion); return `${r?.spoken || ''}\n${r?.report || ''}`.trim() || 'Checagem sem resultado.'; },
+    },
+    {
+      name: 'lembrar', description: 'Guarda um fato duradouro sobre o motorista ou o carro para conversas futuras (nome de pessoas, gostos, rotina, lugares, manutenção feita).',
+      input_schema: { type: 'object', properties: { fato: { type: 'string' } }, required: ['fato'] },
+      run: ({ fato }) => { const f = String(fato).trim().slice(0, 200); if (!f) return 'Nada para lembrar.'; const mem = (settings.get('ai.memory', []) || []).filter((x) => x !== f); settings.set('ai.memory', [...mem, f].slice(-60)); return 'Guardado na memória.'; },
+    },
+    {
+      name: 'esquecer', description: 'Apaga da memória os fatos que contêm um trecho de texto.',
+      input_schema: { type: 'object', properties: { trecho: { type: 'string' } }, required: ['trecho'] },
+      run: ({ trecho }) => { const t = String(trecho).toLowerCase(); const mem = settings.get('ai.memory', []) || []; const left = mem.filter((x) => !x.toLowerCase().includes(t)); settings.set('ai.memory', left); return `${mem.length - left.length} lembrança(s) apagada(s).`; },
+    },
+    {
+      name: 'avisos_da_via', description: 'Limite de velocidade da via atual e radares próximos.',
+      input_schema: { type: 'object', properties: {} },
+      run: () => { const ra = ctx.roadAlerts; if (!ra) return 'Indisponível.'; const p = navSvc.pos; const near = p ? ra.cameras.filter((c) => Math.hypot(c.lat - p.lat, c.lon - p.lon) < 0.03).length : 0; return `Limite da via: ${ra.limit ? `${ra.limit} km/h` : 'desconhecido'}. Radares cadastrados num raio de ~3 km: ${near}.`; },
+    },
+  ];
+  // Contexto extra para o Claude: onde está, rota e o que está tocando.
+  assistant.extraContext = () => {
+    const out = {};
+    const p = navSvc.pos;
+    if (p) out.place = `lat ${p.lat.toFixed(4)}, lon ${p.lon.toFixed(4)}${p.speed != null ? `, ${Math.round(p.speed)} km/h` : ''}`;
+    if (navSvc.route) out.route = `para ${navSvc.route.dest.title}; ${navSvc.statusText()}`;
+    try { const st = window.BoltNative?.media?.state(); if (st?.title) out.music = `${st.title}${st.artist ? ` de ${st.artist}` : ''} (${st.app}${st.playing ? '' : ', pausado'})`; } catch { /* ignora */ }
+    return out;
+  };
+
   /* ---------- modo espera: protetor de tela com a cara do Bolt ---------- */
   const standby = new StandbyMode({ assistant, voice, alerts, settings, openAlerts: () => openAlertsPanel(ctx) });
   ctx.standby = standby;

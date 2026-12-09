@@ -252,7 +252,11 @@ export class Assistant extends Emitter {
     }
     // Elogio, xingamento, "tô triste", "como você está?": responde com sentimento, na hora.
     const feelCtx = this.getContext();
+    // Com o Claude online, a conversa (inclusive sentimentos) fica com ele; a emoção do rosto continua.
+    const claudeOn = !!this.ai.claudeKey && this.connectivity.online;
     const fr = feelReply(q, { tone: this.tone, driver: this.driver, hasAlerts: (feelCtx.alerts || []).length > 0 });
+    if (fr && claudeOn) { if (fr.emotion) this.feel(fr.emotion); }
+    else
     if (fr) {
       this.#push('assistant', fr.text, { local: true, soul: true });
       await this.#persist();
@@ -308,17 +312,22 @@ export class Assistant extends Emitter {
         }
       }
     }
-    const useAi = this.connectivity.online && (this.ai.geminiKey || (this.ai.baseUrl && this.ai.health.ai !== false));
+    const claude = !!this.ai.claudeKey;
+    const useAi = this.connectivity.online && (claude || this.ai.geminiKey || (this.ai.baseUrl && this.ai.health.ai !== false));
     if (useAi) {
-      // Perguntas do carro que o Bolt já sabe responder: resposta na hora, sem esperar a internet.
-      const quick = this.#localIfKnown(q, ctx, soul, sc);
+      // Com o Claude, tudo passa pela inteligência dele (com os dados do carro no contexto).
+      // Com o Gemini, perguntas do carro que o Bolt já sabe saem na hora, sem esperar a internet.
+      const quick = claude ? null : this.#localIfKnown(q, ctx, soul, sc);
       if (quick) return quick;
       // Se a IA demorar, avisa que está pensando (no carro, silêncio parece travamento).
       const waitT = setTimeout(() => { if (this.busy) this.#speak(this.tone === 'debochado' ? 'Peraí, deixa eu pensar.' : 'Um instante.'); }, 1800);
       try {
-        const history = this.messages.filter((m) => (m.role === 'user' || m.role === 'assistant') && !m.error).slice(-10).map((m) => ({ role: m.role, content: m.text }));
+        const history = this.messages.filter((m) => (m.role === 'user' || m.role === 'assistant') && !m.error && !/^\(IA indisponível/.test(m.text || '')).slice(claude ? -24 : -10).map((m) => ({ role: m.role, content: m.text }));
         const res = await this.ai.ask({
           messages: history,
+          tools: claude ? this.toolbox || [] : undefined,
+          memory: claude ? this.settings.get('ai.memory', []) || [] : undefined,
+          extra: claude && this.extraContext ? this.extraContext() : undefined,
           context: buildAiContext({ settings: this.settings, engine: ctx.engine, vehicle: ctx.vehicle, alerts: ctx.alerts, dtcs: ctx.dtcs, maintenance: ctx.maintenance }),
           persona: { name: this.name, personality: this.tone, level: this.settings.get('assistant.level', 'balanced'), driver: this.settings.get('ai.shareDriverName', true) ? this.driver : '' },
         });

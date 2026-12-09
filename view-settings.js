@@ -1,10 +1,10 @@
 /** Configurações: motorista, aparência, orientação, assistente, IA/privacidade, OBD2, alertas, dados. */
 import { ACCENTS } from './config.js';
 import { PERSONALITIES, LEVELS } from './assistant.js';
-import { buildAiContext, GEMINI_VOICES } from './ai-service.js';
+import { buildAiContext, GEMINI_VOICES, CLAUDE_MODELS } from './ai-service.js';
 import { Database } from './database.js';
 import { APP } from './config.js';
-import { h, ic, card, badge, button, field, input, select, toggle, segmented, modal, toast, confirmDialog, clear, guardMotion } from './ui.js';
+import { h, ic, card, badge, button, field, input, select, toggle, segmented, modal, toast, confirmDialog, iconButton, clear, guardMotion } from './ui.js';
 import { fmtNum, downloadText } from './utils.js';
 
 const row = (title, desc, control) => h('div', { class: 'pref-row' }, h('div', {}, h('strong', {}, title), desc ? h('small', {}, desc) : null), control);
@@ -107,20 +107,40 @@ export function mountSettings(root, ctx) {
       button({ label: 'Apagar conversa', icon: 'trash', size: 'sm', kind: 'ghost', onClick: async () => { await ctx.assistant.clearHistory(); toast('Conversa apagada.', 'ok'); } }));
   }
 
+  /** O que o Bolt lembra de você (memória do Claude), com opção de apagar. */
+  function memoryBox() {
+    const box = h('div', { class: 'mem-box' });
+    const paint = () => {
+      const mem = settings.get('ai.memory', []) || [];
+      clear(box).append(h('div', { class: 'mem-head' }, h('strong', {}, `O que o Bolt lembra (${mem.length})`),
+        mem.length ? button({ label: 'Apagar tudo', icon: 'trash', kind: 'ghost', size: 'sm', onClick: async () => { if (await confirmDialog({ title: 'Apagar a memória do Bolt?', message: 'Ele esquece tudo o que você contou.', confirmLabel: 'Apagar', danger: true })) { settings.set('ai.memory', []); paint(); } } }) : null));
+      if (!mem.length) box.append(h('small', { class: 'muted' }, 'Nada ainda. Conte coisas para ele, tipo "Bolt, lembra que meu filho se chama Gabriel".'));
+      else box.append(h('ul', { class: 'mem-list' }, mem.map((f, i) => h('li', {}, h('span', {}, f), iconButton('x', 'Esquecer', () => { const m = [...mem]; m.splice(i, 1); settings.set('ai.memory', m); paint(); })))));
+    };
+    paint();
+    return box;
+  }
+
   function aiCard() {
     const s = settings;
     const result = h('div', { class: 'ai-result muted' }, 'Não verificado.');
     const check = async () => {
       result.textContent = 'Verificando…';
       const hlt = await ctx.ai.check();
-      clear(result).append(badge(hlt.ok ? (hlt.ai ? 'IA disponível' : 'Backend ativo, sem chave de IA') : (hlt.provider === 'Gemini' ? 'Gemini com problema' : 'IA não configurada'), hlt.ai ? 'ok' : 'warn'), h('small', {}, ` ${hlt.reason}`));
+      clear(result).append(badge(hlt.ok ? (hlt.ai ? 'IA disponível' : 'Backend ativo, sem chave de IA') : (hlt.provider ? `${hlt.provider} com problema` : 'IA não configurada'), hlt.ai ? 'ok' : 'warn'), h('small', {}, ` ${hlt.reason}`));
     };
     const preview = () => {
       const ctxJson = buildAiContext({ settings: s, engine: ctx.engine, vehicle: ctx.garage.active(), alerts: ctx.alerts.list(), dtcs: ctx.currentDtcs(), maintenance: [] });
-      modal({ title: 'O que é enviado à IA', icon: 'shield', size: 'md', body: [h('p', {}, 'Este é o contexto que acompanha cada pergunta (além do texto que você escreve). Placa, VIN, nome, localização e histórico de viagens nunca são enviados.'), h('pre', { class: 'json-preview' }, JSON.stringify(ctxJson, null, 2))] });
+      modal({ title: 'O que é enviado à IA', icon: 'shield', size: 'md', body: [h('p', {}, 'Este é o contexto que acompanha cada pergunta (além do texto que você escreve). Placa e VIN nunca são enviados. Com o Claude, vão também a posição aproximada do carro, a rota ativa, a música tocando e as lembranças salvas, para ele poder ajudar de verdade.'), h('pre', { class: 'json-preview' }, JSON.stringify(ctxJson, null, 2))] });
     };
     return card('IA e privacidade', { iconName: 'shield' },
-      h('p', { class: 'muted' }, 'A conversa usa a IA do Gemini (Google AI Studio). Cole aqui a sua chave da API: ela fica salva só neste aparelho e é enviada apenas para o Google.'),
+      h('h3', { class: 'set-sub' }, 'Claude: o cérebro do Bolt'),
+      h('p', { class: 'muted' }, 'Com a chave do Claude, o Bolt conversa de verdade sobre qualquer assunto, lembra do que você contou e comanda o carro pela conversa: rota, Waze, música e rádio, relatório e checagens. Crie a chave em platform.claude.com (API Keys) e coloque créditos em Billing. A chave fica salva só neste aparelho.'),
+      field('Chave da API do Claude', input({ type: 'password', value: s.get('ai.claudeKey', ''), placeholder: 'Cole a chave (começa com sk-ant-…)', autocomplete: 'off', on: { change: (e) => { s.set('ai.claudeKey', e.target.value.trim()); check(); } } })),
+      field('Modelo do Claude', select(CLAUDE_MODELS, s.get('ai.claudeModel', '') || 'claude-sonnet-5-5', { on: { change: (e) => s.set('ai.claudeModel', e.target.value) } })),
+      memoryBox(),
+      h('h3', { class: 'set-sub' }, 'Gemini (alternativa e voz)'),
+      h('p', { class: 'muted' }, 'Sem a chave do Claude, a conversa usa o Gemini. A voz do Gemini funciona junto com o Claude: o Claude pensa e o Gemini fala.'),
       field('Chave da API do Gemini', input({ type: 'password', value: s.get('ai.geminiKey', ''), placeholder: 'Cole a chave do Google AI Studio (começa com AIza…)', autocomplete: 'off', on: { change: (e) => { s.set('ai.geminiKey', e.target.value.trim()); check(); } } })),
       field('Modelo do Gemini', input({ value: s.get('ai.geminiModel', ''), placeholder: 'Vazio = Flash mais recente (gemini-flash-latest)', on: { change: (e) => { s.set('ai.geminiModel', e.target.value.trim()); } } })),
       row('Bolt fala com a voz do Gemini', 'Voz mais natural, a mesma do AI Studio. Precisa de internet e da chave acima; sem internet ele usa a voz do aparelho na hora.', toggle(!!s.get('assistant.geminiVoice', false), (v) => s.set('assistant.geminiVoice', v))),

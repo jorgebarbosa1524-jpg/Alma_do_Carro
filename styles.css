@@ -598,3 +598,10 @@ select.input { appearance: none; padding-right: 30px; background-image: linear-g
 .mp-apps { display: flex; flex-wrap: wrap; gap: 8px; }
 .mp-appbtn { height: 40px; padding: 0 14px; border-radius: 20px; border: 1px solid rgba(255, 255, 255, .12); background: rgba(255, 255, 255, .05); color: inherit; font-weight: 600; cursor: pointer; }
 @media (max-width: 720px) { .mp-pill-title { max-width: 90px; } }
+
+/* Claude nas configurações */
+.set-sub { margin: 14px 0 4px; font-size: 14px; color: #8fe6ff; text-transform: uppercase; letter-spacing: .05em; }
+.mem-box { margin: 8px 0 12px; padding: 10px 12px; border-radius: 12px; background: rgba(255, 255, 255, .03); border: 1px solid rgba(255, 255, 255, .07); }
+.mem-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+.mem-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow: auto; }
+.mem-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }

@@ -344,7 +344,8 @@ export class Elm327Session extends Emitter {
   async #discoverSupported() {
     this.supportedPids.clear();
     let base = 0x00;
-    for (let i = 0; i < 3; i++) {
+    // 00, 20, 40, 60, 80, A0: a lista vai até o A0 para enxergar o PID A6 (hodômetro).
+    for (let i = 0; i < 6; i++) {
       const pidHex = base.toString(16).toUpperCase().padStart(2, '0');
       const lines = await this.request(`01${pidHex}`, { timeout: i === 0 ? 15000 : 4000 });
       const data = this.#extract(lines, 0x41, pidHex);

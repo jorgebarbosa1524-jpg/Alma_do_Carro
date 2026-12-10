@@ -55,10 +55,12 @@ class AlmaSession : Session() {
     init {
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onCreate(owner: LifecycleOwner) {
-                AlmaService.startIfAllowed(carContext)
+                // Android Auto desligado no Bolt (padrão): a sessão do carro não liga nada no celular.
+                if (Alma.web.aaEnabled()) AlmaService.startIfAllowed(carContext)
             }
 
             override fun onStart(owner: LifecycleOwner) {
+                if (!Alma.web.aaEnabled()) return
                 Alma.carVisible = true
                 CarNotifier.clear(carContext)
             }
@@ -125,6 +127,9 @@ class DashboardScreen(carContext: CarContext) : Screen(carContext), SurfaceCallb
     override fun onSurfaceAvailable(surfaceContainer: SurfaceContainer) {
         Alma.web.setCarSurface(surfaceContainer.surface, surfaceContainer.width, surfaceContainer.height, surfaceContainer.dpi)
         // Ao abrir na multimídia: tela do Bolt em tela cheia (leve). Painel e configurações pelos botões.
+        // Com o Android Auto desligado no Bolt, nada disso acontece: antes o celular entrava sozinho
+        // na tela reduzida do Bolt ("modo multimídia") sem haver multimídia nenhuma.
+        if (!Alma.web.aaEnabled()) return
         if (!openedFace) {
             openedFace = true
             Alma.main.postDelayed({ Alma.web.eval("window.__almaNative&&__almaNative.command('face')") }, 1200)

@@ -17,7 +17,20 @@ export class DataSourceController extends Emitter {
     obd.on('reading', (r) => engine.ingest('obd', { [r.id]: r.value }, r.ts));
     obd.on('unsupported', (ids) => engine.markUnsupported('obd', ids));
     obd.on('supported', (ids) => engine.markSupported('obd', ids));
-    obd.on('state', () => this.emit('link', this.linkStatus()));
+    obd.on('state', (st) => {
+      // Conexão automática (ao abrir o app ou ao religar o carro) entra direto no ObdManager, sem passar
+      // por connectObd(): sem isto a origem ficava 'none' e o motor descartava todas as leituras —
+      // a interface dizia "Conectado" e os parâmetros não atualizavam (conexão fantasma).
+      const live = [ObdState.CONNECTING, ObdState.INITIALIZING, ObdState.READY, ObdState.RECONNECTING];
+      if (live.includes(st?.state) && this.engine.source !== 'obd' && !this.sim.running) this.engine.setSource('obd');
+      this.emit('link', this.linkStatus());
+    });
+    // "Conectado" só com respostas reais recentes: quando as leituras param, a etiqueta muda sozinha.
+    this._wasLive = null;
+    this._liveTimer = setInterval(() => {
+      const live = this.obdLive();
+      if (live !== this._wasLive) { this._wasLive = live; this.emit('link', this.linkStatus()); }
+    }, 2000);
     sim.on('readings', (r) => engine.ingest('simulation', r));
     sim.on('support', ({ supported, unsupported }) => {
       engine.markUnsupported('simulation', unsupported);
@@ -73,6 +86,12 @@ export class DataSourceController extends Emitter {
     return null;
   }
 
+  /** OBD2 pronto E com resposta real do carro nos últimos segundos. */
+  obdLive(now = Date.now()) {
+    const st = this.obd.status;
+    return st.state === ObdState.READY && !!st.lastDataTs && now - st.lastDataTs < 8000;
+  }
+
   /** Estado unificado do enlace OBD2 para a interface (sempre indicando se é simulado). */
   linkStatus() {
     if (this.engine.source === 'simulation') {
@@ -84,7 +103,7 @@ export class DataSourceController extends Emitter {
       [ObdState.IDLE]: 'Desconectado',
       [ObdState.CONNECTING]: 'Conectando…',
       [ObdState.INITIALIZING]: 'Inicializando…',
-      [ObdState.READY]: 'Conectado',
+      [ObdState.READY]: this.obdLive() ? 'Conectado' : 'Adaptador ligado, sem resposta do carro',
       [ObdState.RECONNECTING]: `Reconectando (${st.reconnectAttempt})…`,
       [ObdState.ERROR]: 'Falha de conexão',
     };
@@ -97,6 +116,7 @@ export class DataSourceController extends Emitter {
       adapter: st.adapterName,
       protocol: st.protocol,
       readsPerSec: st.readsPerSec,
+      live: this.obdLive(),
       error: st.lastError ? friendlyObdError({ message: st.lastError }) : null,
     };
   }

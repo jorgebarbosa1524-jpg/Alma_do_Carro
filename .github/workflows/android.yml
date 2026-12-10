@@ -47,6 +47,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete apk-estavel --yes --cleanup-tag -R "$GITHUB_REPOSITORY" || true
-          gh release create apk-estavel AlmaDoCarro.apk AlmaDaEcoSport.apk AlmaDoCivic.apk -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Alma do Carro - versão estável" --notes "AlmaDoCarro.apk = Jeep Renegade (Jorge). AlmaDaEcoSport.apk = EcoSport 2006 (Jean). AlmaDoCivic.apk = Civic G8 2010 (Gabriel)." --latest=false
+          # Só o ramo "estavel" substitui o APK estável; qualquer outro ramo publica em "apk-teste".
+          TAG=apk-teste; TITLE="Alma do Carro - versão de TESTE ($GITHUB_REF_NAME)"
+          if [ "$GITHUB_REF_NAME" = "estavel" ]; then TAG=apk-estavel; TITLE="Alma do Carro - versão estável"; fi
+          gh release delete "$TAG" --yes --cleanup-tag -R "$GITHUB_REPOSITORY" || true
+          gh release create "$TAG" AlmaDoCarro.apk AlmaDaEcoSport.apk AlmaDoCivic.apk -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "$TITLE" --notes "AlmaDoCarro.apk = Jeep Renegade (Jorge). AlmaDaEcoSport.apk = EcoSport 2006 (Jean). AlmaDoCivic.apk = Civic G8 2010 (Gabriel)." --latest=false

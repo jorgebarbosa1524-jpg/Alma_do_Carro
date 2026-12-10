@@ -399,6 +399,7 @@
     A.webReady();
     autoConnectObd(a);
     watchObdStall(a);
+    watchJourney(a);
   }, 250);
 
   /* Vigia do OBD2: "conectado" mas 20 s sem nenhum dado = conexão presa. Reconecta sozinho. */
@@ -416,8 +417,9 @@
         var kind = st.kind || 'spp';
         var spp = A.obdLast && A.obdLast('spp'), ble = A.obdLast && A.obdLast('ble');
         var address = kind === 'spp' ? spp : ble;
+        // reconexão rápida pelo endereço salvo (sem seletor e sem prender o Bluetooth por 1 minuto)
         a.obd.disconnect().catch(function () {}).then(function () {
-          setTimeout(function () { a.obd.connect(kind, address ? { address: address } : {}).catch(function () {}); }, 1500);
+          setTimeout(function () { a.obd.connect(kind, address ? { address: 'auto:' + address } : {}).catch(function () {}); }, 1500);
         });
       } catch (e) { /* ignora */ }
     }, 5000);
@@ -431,6 +433,17 @@
   function autoConnectObd(a) {
     if (!a.obd || !A.obdLastAny) return;
     var manualOff = false, busy = false, fails = 0, nextAt = Date.now() + 2500, usbWas = false;
+    // Fim da jornada: para de procurar o adaptador até o Bolt ser aberto de novo.
+    var hold = false;
+    N.obdHold = function () {
+      hold = true; fails = 0;
+      return origDisc().catch(function () {});
+    };
+    // Abriu o Bolt: volta a procurar na hora (sem precisar ir nas configurações).
+    N.appOpened = function () {
+      if (hold) { hold = false; manualOff = false; }
+      fails = 0; nextAt = Math.min(nextAt, Date.now() + 500);
+    };
     var origDisc = a.obd.disconnect.bind(a.obd);
     a.obd.disconnect = function () { if (!busy) manualOff = true; return origDisc.apply(null, arguments); };
     var origConn = a.obd.connect.bind(a.obd);
@@ -446,6 +459,11 @@
     setInterval(function () {
       try {
         if (busy || manualOff || !a.settings.get('obd.autoConnect', true)) return;
+        if (hold) {
+          var vis = false; try { vis = !!(A.appVisible && A.appVisible()); } catch (e) { vis = false; }
+          if (!vis) return;
+          hold = false; fails = 0; nextAt = 0;
+        }
         var st = (a.obd.status && a.obd.status.state) || a.obd.state;
         if (st && st !== 'idle' && st !== 'error' && st !== 'disconnected') { fails = 0; return; }
         var sv = saved();
@@ -468,5 +486,44 @@
         });
       } catch (e) { busy = false; }
     }, 3000);
+  }
+
+  /*
+   * Jornada: avisa o lado nativo (relógio confiável dos 12 min e serviço em segundo plano).
+   * Fim da jornada = viagem já salva -> para de procurar o adaptador, solta o OBD2 e para o serviço.
+   */
+  function watchJourney(a) {
+    var t = a.trips;
+    if (!t || !A.journeyOpen) return;
+    var lastBeat = 0;
+    try {
+      a.obd.on('reading', function () {
+        var now = Date.now();
+        if (now - lastBeat < 4000) return;
+        lastBeat = now;
+        try { A.obdValid(); } catch (e) { /* ignora */ }
+      });
+    } catch (e) { /* ignora */ }
+    function open(on) { try { A.journeyOpen(!!on); } catch (e) { /* ignora */ } }
+    t.on('started', function () { open(true); });
+    t.on('resumed', function () { open(true); });
+    t.on('discarded', function () { open(false); });
+    t.on('stopped', function (trip) {
+      if (trip && /12 min sem comunica/.test(trip.stopReason || '')) return; // tratado em journeyEnded
+      open(false);
+    });
+    t.on('journeyEnded', function () {
+      N.diag && N.diag('jornada encerrada: 12 min sem comunicação; viagem salva');
+      var done = function () { try { A.journeyEnded(); } catch (e) { /* ignora */ } };
+      (N.obdHold ? N.obdHold() : Promise.resolve()).then(done, done);
+    });
+    if (t.active) open(true);
+    // Vigia nativo: a página pode ter ficado parada; reavalia a jornada agora.
+    N.journeyTimeout = function () {
+      try {
+        if (!t.active) { A.journeyEnded(); return; }
+        t.tick().catch(function () {});
+      } catch (e) { /* ignora */ }
+    };
   }
 })();

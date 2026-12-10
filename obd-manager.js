@@ -47,7 +47,7 @@ export class ObdManager extends Emitter {
   /**
    * @param {{settings?:any, factories?:Record<string,Function>, backoffMs?:number[], maxAttempts?:number, sleepFn?:Function, now?:()=>number, sessionOptions?:any}} deps
    */
-  constructor({ settings = null, factories = {}, backoffMs = [1000, 2000, 4000, 8000, 15000], maxAttempts = 8, sleepFn = sleep, now = () => Date.now(), sessionOptions = {} } = {}) {
+  constructor({ settings = null, factories = {}, backoffMs = [2000, 4000, 8000, 15000, 30000, 60000], maxAttempts = 6, sleepFn = sleep, now = () => Date.now(), sessionOptions = {} } = {}) {
     super();
     this.settings = settings;
     this.backoffMs = backoffMs;
@@ -128,7 +128,7 @@ export class ObdManager extends Emitter {
     if (!factory) throw new ObdError('UNSUPPORTED', `Adaptador desconhecido: ${kind}`);
     this.#userDisconnect = false;
     this.#reconnectToken++;
-    this.#setState(ObdState.CONNECTING, { kind, lastError: null, reconnectAttempt: 0, supportedPids: [], protocol: null, adapter: null });
+    this.#setState(ObdState.CONNECTING, { kind, lastError: null, reconnectAttempt: 0, supportedPids: [], protocol: null, adapter: null, lastDataTs: null, readsPerSec: 0 });
     this.#log(`Conectando via ${kind}…`);
     try {
       this.#transport = factory(opts);
@@ -258,7 +258,8 @@ export class ObdManager extends Emitter {
 
   async #reconnect() {
     const token = ++this.#reconnectToken;
-    this.#setState(ObdState.RECONNECTING, { reconnectAttempt: 0 });
+    // a última leitura da sessão antiga não vale para a nova (evita "Conectado" sem dados)
+    this.#setState(ObdState.RECONNECTING, { reconnectAttempt: 0, lastDataTs: null, readsPerSec: 0 });
     for (let attempt = 1; attempt <= this.maxAttempts; attempt++) {
       const wait = this.backoffMs[Math.min(attempt - 1, this.backoffMs.length - 1)];
       this.info.reconnectAttempt = attempt;
@@ -308,7 +309,7 @@ export class ObdManager extends Emitter {
     await this.#teardown();
     this.#transport = null;
     this.#log('Desconectado.');
-    this.#setState(ObdState.IDLE, { lastError: null, reconnectAttempt: 0, readsPerSec: 0, adapterName: null });
+    this.#setState(ObdState.IDLE, { lastError: null, reconnectAttempt: 0, readsPerSec: 0, adapterName: null, lastDataTs: null });
   }
 
   /* ------------------------------------------------------------------ */
@@ -346,6 +347,23 @@ export class ObdManager extends Emitter {
   readMonitorStatus() {
     return this.#diag((s) => s.readMonitorStatus());
   }
+  /** O carro declarou o PID 01 A6 (hodômetro) na lista de PIDs suportados? */
+  get hasOdometer() {
+    return (this.info.supportedPids || []).includes('A6');
+  }
+
+  /**
+   * Hodômetro real (PID 01 A6, SAE J1979): 4 bytes, (A·2^24 + B·2^16 + C·2^8 + D) / 10 km.
+   * Só é lido se o carro declarar suporte; nunca inventa valor.
+   */
+  async readOdometerKm() {
+    if (!this.hasOdometer) return null;
+    const d = await this.readRaw('A6');
+    if (!d || d.length < 4) return null;
+    const km = (d[0] * 16777216 + d[1] * 65536 + d[2] * 256 + d[3]) / 10;
+    return Number.isFinite(km) && km > 0 && km < 2000000 ? km : null;
+  }
+
   /** PIDs que a central do carro diz suportar (lista em hex). */
   get supportedPids() {
     return this.info.supportedPids || [];

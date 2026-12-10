@@ -91,6 +91,17 @@ async function boot() {
   const getSetting = (p, d) => settings.get(p, d);
   const getVehicle = () => garage.active();
   const trips = new TripRecorder({ engine, db, getSetting, getVehicle, geo });
+  // Jornada: só resposta real do OBD2 conta como comunicação válida (não basta o Bluetooth "ligado").
+  trips.obdLastData = () => (obd.isReady ? obd.info.lastDataTs : null);
+  // Hodômetro real (PID 01 A6) só se o carro declarar suporte; senão a distância vem da velocidade.
+  trips.readOdometer = () => (obd.isReady && obd.hasOdometer ? obd.readOdometerKm() : null);
+  // Relógio monotônico do Android para o prazo de 12 min (mudar a hora do celular não afeta).
+  trips.nativeSinceValid = () => {
+    const A = window.AlmaAndroid;
+    if (!A || typeof A.obdSinceValidMs !== 'function') return null;
+    const v = Number(A.obdSinceValidMs());
+    return Number.isFinite(v) && v >= 0 ? v : null;
+  };
   await trips.recover();
   const diag = new DiagnosticsService({ db, getSource: () => ds.diagnosticSource(), getVehicle, engine });
   const alerts = new AlertEngine({ engine, getVehicle, getSetting });
@@ -308,7 +319,7 @@ async function boot() {
   // Ao desligar o carro: o Bolt conta como foi o dia.
   trips.on('stopped', async (t) => {
     if (!settings.get('report.speakOnStop', true) || !t || t.distanceKm < 1) return;
-    if (!/Motor desligado|Fonte de dados encerrada|Dados de velocidade/.test(t.stopReason || '')) return;
+    if (!/Fim da jornada|Motor desligado|Fonte de dados encerrada|Dados de velocidade/.test(t.stopReason || '')) return;
     try { assistant.say(speakDay(await daySummary(dayKey(Date.now())), 'Hoje')); } catch { /* ignora */ }
   });
   // Limpeza: dias com mais de 90 dias somem (menos os guardados com ★).

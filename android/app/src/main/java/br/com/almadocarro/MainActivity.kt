@@ -94,6 +94,10 @@ class MainActivity : AppCompatActivity() {
         Alma.activity = this
         Alma.activityVisible = true
         Alma.web.attachActivity(container)
+        // Abriu o Bolt: o serviço volta (se a jornada anterior terminou, ele tinha sido parado)
+        // e a conexão automática com o adaptador salvo recomeça na hora.
+        if (permissionsReady()) AlmaService.startIfAllowed(this)
+        Alma.web.eval("window.__almaNative&&__almaNative.appOpened&&__almaNative.appOpened()")
         // Voltou para o Bolt: some a bolinha.
         Bubble.armed = false
         Bubble.hide()
@@ -108,6 +112,10 @@ class MainActivity : AppCompatActivity() {
         if (Alma.activity === this) Alma.activity = null
         super.onStop()
     }
+
+    private fun permissionsReady(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
     private fun requestNeededPermissions() {
         val want = mutableListOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)

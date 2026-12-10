@@ -33,6 +33,11 @@ class AlmaService : Service() {
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Bolt em segundo plano", NotificationManager.IMPORTANCE_LOW))
         }
 
+        /** Para o serviço por completo (fim da jornada): tira a notificação e libera o wake lock. */
+        fun stop(ctx: Context) {
+            try { ctx.stopService(Intent(ctx, AlmaService::class.java)) } catch (_: Throwable) { }
+        }
+
         fun startIfAllowed(ctx: Context) {
             if (types(ctx) == 0) return
             try {
@@ -55,10 +60,34 @@ class AlmaService : Service() {
     }
 
     private var wake: PowerManager.WakeLock? = null
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val watch = object : Runnable {
+        override fun run() {
+            if (Journey.watchdog()) { shutdown(); return }
+            handler.postDelayed(this, 30_000)
+        }
+    }
+
+    private fun shutdown() {
+        handler.removeCallbacks(watch)
+        try { Alma.web.eval("try{__alma.voice.stopListening()}catch(e){}") } catch (_: Throwable) { }
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent == null) {
+            // O Android recriou o serviço depois de encerrar o processo. Antes ficava só a notificação,
+            // sem painel, sem OBD e sem gravação (serviço órfão). Agora o painel volta a rodar: ele
+            // recupera a jornada pendente e decide; se não houver jornada aberta, o serviço para.
+            if (!getSharedPreferences("alma_journey", MODE_PRIVATE).getBoolean("open", false)) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            Alma.main.post { try { Alma.web } catch (_: Throwable) { } }
+        }
         if (intent?.action == ACTION_STOP) {
             Alma.quit()
             Alma.beep.unmuteNow()
@@ -93,6 +122,8 @@ class AlmaService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        handler.removeCallbacks(watch)
+        handler.postDelayed(watch, 30_000)
         if (wake == null) {
             wake = getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "alma:bolt")
@@ -102,6 +133,7 @@ class AlmaService : Service() {
     }
 
     override fun onDestroy() {
+        handler.removeCallbacks(watch)
         try { wake?.release() } catch (_: Throwable) { }
         wake = null
         super.onDestroy()

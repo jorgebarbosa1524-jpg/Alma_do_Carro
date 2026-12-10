@@ -28,7 +28,7 @@ export class NativeBridgeTransport {
     this.label = mode === 'spp' ? 'Bluetooth clássico (SPP)' : 'Ponte nativa';
     this.address = address;
     this.chooseDevice = chooseDevice;
-    this.name = address || null;
+    this.name = address ? String(address).replace(/^auto:/, '') : null;
   }
 
   static bridge(env = globalThis) {
@@ -71,8 +71,24 @@ export class NativeBridgeTransport {
     }
   }
 
+  /**
+   * Reconexão ao adaptador já conhecido: tentativa rápida pelo endereço salvo ("auto:"), sem abrir
+   * o seletor, sem parear de novo e sem prender o Bluetooth por mais de alguns segundos.
+   */
   async reopen() {
-    return this.open();
+    const b = NativeBridgeTransport.bridge();
+    if (!b) throw new ObdError('UNSUPPORTED', 'Ponte nativa não encontrada (window.BoltNative ausente).');
+    if (!this.address) return this.open();
+    b.setListener({
+      onData: (t) => this.#dataCb(String(t)),
+      onClose: (r) => this.#closeCb(r || 'Conexão nativa encerrada'),
+    });
+    const addr = String(this.address).replace(/^auto:/, '');
+    try {
+      await b.connect(this.mode, 'auto:' + addr);
+    } catch (err) {
+      throw new ObdError('TRANSPORT', 'Adaptador ainda sem resposta', err?.message);
+    }
   }
 
   async write(text) {

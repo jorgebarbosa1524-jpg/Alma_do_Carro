@@ -63,6 +63,14 @@ class JsBridge {
     @JavascriptInterface fun mediaPlaySearch(app: String, q: String): String = try { Media.playSearch(app, q) } catch (_: Throwable) { "erro" }
     @JavascriptInterface fun mediaVideo(q: String): Boolean = Media.video(q)
 
+    /* ---------- jornada (12 min sem comunicação = fim) ---------- */
+    @JavascriptInterface fun obdValid() = Journey.valid()
+    @JavascriptInterface fun obdSinceValidMs(): Long = Journey.sinceValidMs()
+    @JavascriptInterface fun journeyOpen(open: Boolean) = Journey.setOpen(open)
+    @JavascriptInterface fun journeyEnded() = Journey.ended()
+    /** O Bolt está na tela (celular ou multimídia)? */
+    @JavascriptInterface fun appVisible(): Boolean = Alma.activityVisible || Alma.carVisible
+
     @JavascriptInterface fun aaEnabled(): Boolean = Alma.web.aaEnabled()
     @JavascriptInterface fun setAaEnabled(on: Boolean) {
         Alma.app.getSharedPreferences("alma", 0).edit().putBoolean("aa_enabled", on).apply()

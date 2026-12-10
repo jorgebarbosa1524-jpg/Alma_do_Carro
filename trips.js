@@ -8,6 +8,13 @@ import { clamp, uid, haversineKm, fmtDate } from './utils.js';
 
 const AUTOSAVE_MS = 15000;
 const MAX_POINTS = 6000;
+/** Uma jornada só termina depois de 12 minutos completos sem comunicação válida com o carro. */
+export const JOURNEY_GAP_MS = 12 * 60 * 1000;
+/** Leitura do OBD2 com até 5 s de idade ainda conta como comunicação válida. */
+const OBD_FRESH_MS = 5000;
+const ODO_EVERY_MS = 60000;
+export const JOURNEY_END_REASON = 'Fim da jornada (12 min sem comunicação com o carro)';
+const monoNow = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
 
 /** Dia (AAAA-MM-DD, horário local) de um instante. */
 export function dayKey(ts) {
@@ -28,7 +35,7 @@ export class TripRecorder extends Emitter {
   /**
    * @param {{engine:any, db:any, getSetting:(p:string,d?:any)=>any, getVehicle:()=>any, geo?:any, now?:()=>number}} deps
    */
-  constructor({ engine, db, getSetting, getVehicle, geo = null, now = () => Date.now() }) {
+  constructor({ engine, db, getSetting, getVehicle, geo = null, now = () => Date.now(), mono = monoNow }) {
     super();
     this.engine = engine;
     this.db = db;
@@ -36,6 +43,15 @@ export class TripRecorder extends Emitter {
     this.getVehicle = getVehicle;
     this.geo = geo;
     this.now = now;
+    this.mono = mono;
+    /** Instante (Date.now) da última resposta real do OBD2, ou null. Ligado em app.js. */
+    this.obdLastData = null;
+    /** Hodômetro real (km) quando o carro declara o PID A6; senão null. Ligado em app.js. */
+    this.readOdometer = null;
+    /** ms desde a última comunicação válida medidos pelo relógio monotônico do Android (ou null). */
+    this.nativeSinceValid = null;
+    this.lastValidMono = null;
+    this.lastMono = null;
     this.cur = null;
     this.lastTick = null;
     this.lastSave = 0;
@@ -46,14 +62,61 @@ export class TripRecorder extends Emitter {
     if (geo) geo.on('point', (p) => this.#onGeoPoint(p));
   }
 
-  /** Recupera viagens interrompidas (aplicativo fechado durante a gravação). */
+  /**
+   * Recupera jornadas interrompidas (Android encerrou o processo, app fechado no meio).
+   * A jornada mais recente continua aberta se ainda não passou o prazo de 12 minutos sem
+   * comunicação; as outras (e a que já passou do prazo) são finalizadas uma única vez, com o
+   * mesmo id: nada é duplicado.
+   */
   async recover() {
-    const rows = await this.db.where('trips', (t) => t.inProgress);
+    const rows = (await this.db.where('trips', (t) => t.inProgress)).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    let resumed = false;
     for (const r of rows) {
-      const done = finalizeTrip({ ...r, inProgress: false, stopReason: 'Interrompida (aplicativo encerrado)', endedAt: r.updatedAt || r.startedAt });
+      const lastValid = r.lastValidAt || r.updatedAt || r.startedAt;
+      let since = null;
+      try { since = this.nativeSinceValid ? this.nativeSinceValid() : null; } catch { since = null; }
+      if (since == null || since < 0) since = this.now() - lastValid;
+      // relógio do celular voltou para trás: não dá para medir; mantém a jornada (não perde dados)
+      if (since < 0) since = 0;
+      if (!resumed && !this.cur && r.origin !== 'simulation' && since < JOURNEY_GAP_MS) {
+        resumed = true;
+        this.cur = { ...r, pendingGapSec: r.pendingGapSec || 0, lastValidAt: lastValid };
+        this.lastValidMono = this.mono() - since;
+        this.lastMono = null;
+        this.lastTick = this.now();
+        this.lastSave = this.lastTick;
+        this.prevSpeed = null;
+        this.overRevOn = false;
+        this.emit('resumed', this.cur);
+        continue;
+      }
+      const ended = r.lastValidAt || r.updatedAt || r.startedAt;
+      const reason = r.origin === 'simulation' ? 'Interrompida (aplicativo encerrado)' : JOURNEY_END_REASON;
+      const done = finalizeTrip(this.#closeFields({ ...r }, ended, reason));
       await this.db.put('trips', done);
     }
     return rows.length;
+  }
+
+  /** Campos finais: a espera final (sem comunicação) não entra no tempo total. */
+  #closeFields(trip, endedAt, reason) {
+    trip.pendingGapSec = 0;
+    trip.endedAt = endedAt;
+    trip.updatedAt = endedAt;
+    trip.inProgress = false;
+    trip.stopReason = reason;
+    if (trip.odometerStartKm != null && trip.odometerEndKm != null) {
+      const d = trip.odometerEndKm - trip.odometerStartKm;
+      // só usa o hodômetro se for coerente com a estimativa (evita leitura errada da ECU)
+      const est = trip.speedDistanceKm ?? trip.distanceKm;
+      if (d >= 0 && (est < 0.5 ? d < 2 : Math.abs(d - est) <= Math.max(1, est * 0.25))) {
+        trip.odometerDistanceKm = Math.round(d * 10) / 10;
+        trip.speedDistanceKm = est;
+        trip.distanceKm = trip.odometerDistanceKm;
+        trip.distanceSource = 'odometer';
+      }
+    }
+    return trip;
   }
 
   get active() {
@@ -105,8 +168,17 @@ export class TripRecorder extends Emitter {
       stopReason: null,
       createdAt: t,
       updatedAt: t,
+      // jornada: última comunicação válida e espera em andamento
+      lastValidAt: t,
+      pendingGapSec: 0,
+      // de onde vem a distância: 'speed' (velocidade do OBD2), 'gps' ou 'odometer' (hodômetro real)
+      distanceSource: src === 'gps' ? 'gps' : 'speed',
+      odometerStartKm: null,
+      odometerEndKm: null,
     };
     this.lastTick = t;
+    this.lastValidMono = this.mono();
+    this.lastOdoTry = 0;
     this.lastSave = t;
     this.stoppedSec = 0;
     this.engineOffSec = 0;
@@ -114,17 +186,18 @@ export class TripRecorder extends Emitter {
     this.prevSpeed = null;
     this.overRevOn = false;
     if (src === 'obd' && this.getSetting('trips.gps', true) && this.geo && !this.getGps) this.geo.start();
+    this.db.put('trips', { ...this.cur }).catch(() => {});
     this.emit('started', this.cur);
     return this.cur;
   }
 
-  async stop(reason = 'Encerrada pelo usuário') {
+  async stop(reason = 'Encerrada pelo usuário', { endedAt = null } = {}) {
     const trip = this.cur;
     if (!trip) return null;
     this.cur = null;
     this.geo?.stop();
     const t = this.now();
-    const done = finalizeTrip({ ...trip, endedAt: t, updatedAt: t, inProgress: false, stopReason: reason });
+    const done = finalizeTrip(this.#closeFields({ ...trip }, endedAt ?? t, reason));
     const tooShort = !trip.manual && done.distanceKm < 0.05 && done.totalSec < 30;
     if (tooShort) {
       await this.db.delete('trips', done.id);
@@ -133,56 +206,131 @@ export class TripRecorder extends Emitter {
     }
     await this.db.put('trips', done);
     this.emit('stopped', done);
+    if (reason === JOURNEY_END_REASON) this.emit('journeyEnded', done);
     return done;
   }
 
-  /** Chamar ~1x/s. */
+  /** ms desde a última comunicação válida (relógio monotônico: mudar a hora do celular não afeta). */
+  msSinceValid(m = this.mono()) {
+    if (!this.cur) return null;
+    if (this.lastValidMono != null) return m - this.lastValidMono;
+    return Math.max(0, this.now() - (this.cur.lastValidAt || this.cur.startedAt));
+  }
+
+  #obdFresh() {
+    const ts = typeof this.obdLastData === 'function' ? this.obdLastData() : null;
+    return ts != null && Date.now() - ts < OBD_FRESH_MS;
+  }
+
+  /** Hodômetro: primeira leitura no início da jornada e depois a cada minuto (nunca trava o tick). */
+  #odometer(c, t) {
+    if (typeof this.readOdometer !== 'function' || c.origin !== 'obd' || this.odoBusy) return;
+    if (t - (this.lastOdoTry || 0) < (c.odometerStartKm == null ? 15000 : ODO_EVERY_MS)) return;
+    this.lastOdoTry = t;
+    this.odoBusy = true;
+    Promise.resolve()
+      .then(() => this.readOdometer())
+      .then((km) => {
+        if (km == null || this.cur !== c) return;
+        if (c.odometerStartKm == null) c.odometerStartKm = km;
+        c.odometerEndKm = km;
+      })
+      .catch(() => {})
+      .finally(() => { this.odoBusy = false; });
+  }
+
+  async #autosave(c, t) {
+    if (t - this.lastSave < AUTOSAVE_MS) return;
+    this.lastSave = t;
+    c.updatedAt = t;
+    await this.db.put('trips', { ...c });
+  }
+
+  /**
+   * Chamar ~1x/s.
+   * Regra da jornada: parar, desligar o motor ou perder o OBD2 por alguns minutos NÃO encerra.
+   * A jornada só termina depois de 12 minutos completos sem comunicação válida (respostas reais do
+   * carro). Cada resposta válida zera o contador. Ao encerrar, a viagem termina no instante da
+   * última comunicação válida (a espera final não conta como tempo de jornada).
+   */
   async tick() {
     const t = this.now();
+    const m = this.mono();
+    const dt = this.lastMono == null ? clamp((t - (this.lastTick ?? t)) / 1000, 0, 5) : clamp((m - this.lastMono) / 1000, 0, 5);
+    this.lastMono = m;
+    this.lastTick = t;
     const e = this.engine;
-    // Sem OBD2: grava pelo GPS (distância, tempo e trajeto; sem consumo e sem dados do motor).
-    // OBD2 caiu no meio de uma viagem do OBD2 = normalmente o carro foi desligado.
-    if (this.cur && this.cur.origin === 'obd' && e.source === 'none') {
-      await this.stop('Fonte de dados encerrada');
-      this.lastTick = t;
-      return;
-    }
-    const src = e.source !== 'none' ? e.source : this.#gpsSpeed() != null ? 'gps' : 'none';
-    if (src === 'none') {
-      if (this.cur && this.cur.origin !== 'gps') await this.stop('Fonte de dados encerrada');
-      else if (this.cur) this.gapSec += clamp((t - this.lastTick) / 1000, 0, 5);
-      if (this.cur && this.gapSec >= 180) await this.stop('Sem sinal de GPS');
-      this.lastTick = t;
-      return;
-    }
-    const speed = src === 'gps' ? this.#gpsSpeed() : e.value('speed');
-    if (this.cur && this.cur.origin === 'gps' && src === 'obd') {
-      // o OBD2 conectou no meio da viagem: segue a mesma viagem com os dados do motor
-      this.cur.origin = 'obd';
-    }
+    const obdOk = e.source === 'obd' && this.#obdFresh();
+    const simOk = e.source === 'simulation';
+    const gps = this.#gpsSpeed();
+    const src = obdOk ? 'obd' : simOk ? 'simulation' : gps != null ? 'gps' : 'none';
+
     if (!this.cur) {
+      if (src === 'none' || !this.getSetting('trips.autoRecord', true)) return;
       // pelo GPS só começa com o carro andando de verdade (o GPS parado "pula" alguns metros)
+      const sp = src === 'gps' ? gps : e.value('speed');
       const minStart = src === 'gps' ? 12 : this.getSetting('trips.minSpeedStart', 3);
-      if (this.getSetting('trips.autoRecord', true) && speed != null && speed >= minStart) this.start({ manual: false });
-      else {
-        this.lastTick = t;
+      if (sp == null || sp < minStart) return;
+      this.start({ manual: false });
+    }
+    const c = this.cur;
+    if (c.origin === 'simulation' && src !== 'simulation') {
+      await this.stop('Simulação encerrada');
+      return;
+    }
+    if (c.origin === 'gps' && src === 'obd') {
+      // o OBD2 conectou no meio da viagem: segue a mesma jornada com os dados do motor
+      c.origin = 'obd';
+      c.distanceSource = 'speed';
+    }
+
+    // Comunicação válida para esta jornada?
+    let valid = false;
+    let speed = null;
+    if (c.origin === 'obd' || c.origin === 'simulation') {
+      valid = src === c.origin;
+      if (valid) speed = e.value('speed');
+    } else if (gps != null) {
+      // jornada só pelo GPS: "comunicação válida" = carro andando (GPS parado não segura a jornada)
+      speed = gps;
+      valid = gps >= 3;
+    }
+
+    if (!valid) {
+      c.pendingGapSec = (c.pendingGapSec || 0) + dt;
+      if (this.msSinceValid(m) >= JOURNEY_GAP_MS) {
+        await this.stop(JOURNEY_END_REASON, { endedAt: c.lastValidAt || t });
         return;
       }
-    }
-    if (this.cur.origin !== src && !(this.cur.origin === 'obd' && src === 'gps')) {
-      await this.stop('Origem de dados alterada');
+      // GPS parado durante jornada de GPS: conta como parada (velocidade 0)
+      if (c.origin === 'gps' && speed != null) this.prevSpeed = speed;
+      await this.#autosave(c, t);
+      this.emit('tick', this.summary());
       return;
     }
-    const dt = clamp((t - this.lastTick) / 1000, 0, 5);
-    this.lastTick = t;
-    const c = this.cur;
+
+    // Voltou a comunicação: a parada faz parte da jornada.
+    if (c.pendingGapSec) {
+      c.totalSec += c.pendingGapSec;
+      c.pendingGapSec = 0;
+      this.prevSpeed = null;
+    }
+    // o prazo conta a partir da última RESPOSTA do carro (não do último tick do painel)
+    let age = 0;
+    if (c.origin === 'obd') {
+      const ts = typeof this.obdLastData === 'function' ? this.obdLastData() : null;
+      if (ts != null) age = clamp(Date.now() - ts, 0, OBD_FRESH_MS);
+    }
+    this.lastValidMono = m - age;
+    c.lastValidAt = t - age;
     c.totalSec += dt;
+    this.#odometer(c, t);
+
     if (speed != null) {
-      this.gapSec = 0;
       c.distanceKm += (speed * dt) / 3600;
       if (speed >= 1) c.movingSec += dt;
       c.maxSpeed = Math.max(c.maxSpeed, speed);
-      const f = src === 'gps' ? { flowLph: null } : e.fuel();
+      const f = c.origin === 'gps' ? { flowLph: null } : e.fuel();
       if (f.flowLph != null) {
         c.fuelL += (f.flowLph * dt) / 3600;
         c.fuelDistanceKm += (speed * dt) / 3600;
@@ -195,7 +343,7 @@ export class TripRecorder extends Emitter {
         if (acc <= -13) c.hardBrake = (c.hardBrake || 0) + 1;
       }
       this.prevSpeed = speed;
-      if (src !== 'gps') {
+      if (c.origin !== 'gps') {
         const rpmNow = e.value('rpm');
         if (speed < 1 && rpmNow != null && rpmNow > 300) {
           c.idleSec = (c.idleSec || 0) + dt;
@@ -218,32 +366,8 @@ export class TripRecorder extends Emitter {
         const last = c.points[c.points.length - 1];
         if ((!last || haversineKm(last, g) >= 0.02) && c.points.length < MAX_POINTS) c.points.push({ t: g.ts, lat: g.lat, lon: g.lon });
       }
-    } else {
-      this.gapSec += dt;
     }
-    // Regras de encerramento automático (viagens manuais só param por perda de dados)
-    if (this.gapSec >= 60) {
-      await this.stop('Dados de velocidade indisponíveis');
-      return;
-    }
-    if (!c.manual) {
-      this.stoppedSec = speed != null && speed < 1 ? this.stoppedSec + dt : 0;
-      const rpm = src === 'gps' ? null : e.value('rpm');
-      this.engineOffSec = rpm != null && rpm < 300 ? this.engineOffSec + dt : 0;
-      if (this.engineOffSec >= 20) {
-        await this.stop('Motor desligado');
-        return;
-      }
-      if (this.stoppedSec >= this.getSetting('trips.stopAfterSeconds', 120)) {
-        await this.stop('Veículo parado');
-        return;
-      }
-    }
-    if (t - this.lastSave >= AUTOSAVE_MS) {
-      this.lastSave = t;
-      c.updatedAt = t;
-      await this.db.put('trips', { ...c });
-    }
+    await this.#autosave(c, t);
     this.emit('tick', this.summary());
   }
 

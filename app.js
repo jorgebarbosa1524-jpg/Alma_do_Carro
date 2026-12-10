@@ -58,6 +58,10 @@ async function boot() {
   await settings.load();
   // 1.8.0: o microfone deixa de ficar ouvindo sozinho (cortava o Spotify na multimídia).
   // Agora ele só liga pelo botão. Quem quiser a escuta pelo nome pode religar nas Configurações.
+  if (!settings.get('assistant.convoMigrated2', false)) {
+    settings.set('assistant.convoMinutes', 1); // microfone ligado desliga após 1 min sem conversa (menos "plim")
+    settings.set('assistant.convoMigrated2', true);
+  }
   if (!settings.get('assistant.micButtonMigrated', false)) {
     settings.set('assistant.listenMode', 'tap');
     settings.set('assistant.micButtonMigrated', true);
@@ -134,6 +138,21 @@ async function boot() {
   ctx.assistant = assistant;
   await assistant.load();
 
+  /** Quebra a fala em frases (~até 180 letras) para a voz começar mais cedo. */
+  function splitSpeech(text) {
+    const sents = String(text).replace(/\s+/g, ' ').trim().match(/[^.!?…]+[.!?…]+["')]*|[^.!?…]+$/g) || [String(text)];
+    const out = [];
+    for (const s0 of sents) {
+      const s1 = s0.trim();
+      if (!s1) continue;
+      const last = out[out.length - 1];
+      // junta frases muito curtas na anterior (menos pedidos), mas a 1ª fica curta para sair rápido
+      if (last && out.length > 1 && last.length + s1.length < 180) out[out.length - 1] = `${last} ${s1}`;
+      else out.push(s1);
+    }
+    return out.length ? out : [String(text)];
+  }
+
   /* ---------- voz do Gemini (opcional) ---------- */
   // Com a chave do Gemini e internet, o Bolt fala com a voz escolhida do Gemini.
   // Se demorar mais de alguns segundos ou falhar, fala na hora com a voz do aparelho.
@@ -190,18 +209,39 @@ async function boot() {
     };
     voice.extSpeaker = {
       enabled: () => !!settings.get('assistant.geminiVoice', false) && !!ai.geminiKey && connectivity.online && Date.now() > pauseUntil,
+      // Fala frase por frase: a 1ª frase (curta) fica pronta rápido e começa a tocar enquanto
+      // as próximas são geradas. Se uma falhar, o resto sai na voz do aparelho (sem repetir o início).
       async say(text) {
         const v = settings.get('assistant.geminiVoiceName', 'Kore') || 'Kore';
-        const k = `${v}|${text}`;
-        let a = cache.get(k);
-        if (!a) {
-          ctlNow?.abort();
-          const ctl = (ctlNow = new AbortController());
-          a = await fetchVoice(text, v, text.length <= 80 ? 3500 : 5000, ctl.signal);
-          if (text.length <= 160) { cache.set(k, a); if (cache.size > 40) cache.delete(cache.keys().next().value); }
+        const parts = splitSpeech(text);
+        ctlNow?.abort();
+        const ctl = (ctlNow = new AbortController());
+        const get = (t) => {
+          const k = `${v}|${t}`;
+          const c = cache.get(k);
+          if (c) return Promise.resolve(c);
+          return fetchVoice(t, v, t.length <= 80 ? 3500 : 5000, ctl.signal).then((a) => {
+            if (t.length <= 160) { cache.set(k, a); if (cache.size > 60) cache.delete(cache.keys().next().value); }
+            return a;
+          });
+        };
+        const jobs = parts.map((t, i) => (i < 2 ? get(t) : null)); // já pede as duas primeiras
+        for (let i = 0; i < parts.length; i++) {
+          let a;
+          try {
+            a = await (jobs[i] || get(parts[i]));
+            if (i + 2 < parts.length && !jobs[i + 2]) jobs[i + 2] = get(parts[i + 2]).catch(() => null);
+          } catch (e) {
+            if (ctl.signal.aborted) throw e;
+            const err = new Error('voz-gemini');
+            err.remaining = parts.slice(i).join(' ');
+            throw err;
+          }
+          if (!a) { const err = new Error('voz-gemini'); err.remaining = parts.slice(i).join(' '); throw err; }
+          if (ctl.signal.aborted) return;
+          if (window.BoltNative?.playPcm) await window.BoltNative.playPcm(a.b64, a.rate);
+          else await playWeb(a.b64, a.rate);
         }
-        if (window.BoltNative?.playPcm) await window.BoltNative.playPcm(a.b64, a.rate);
-        else await playWeb(a.b64, a.rate);
       },
       prewarm,
       stop() {
@@ -493,7 +533,7 @@ async function boot() {
         const cmd = { tocar: 'play', pausar: 'pause', alternar: 'toggle', proxima: 'next', anterior: 'prev' }[acao];
         if (cmd) { m.cmd(cmd); return 'Feito.'; }
         if (acao === 'o_que_toca') { const st = m.state(); return st.title ? `${st.title}${st.artist ? ` de ${st.artist}` : ''} no ${st.app}${st.playing ? '' : ' (pausado)'}` : st.access ? 'Nada tocando agora.' : 'Sem acesso ao nome da música (falta ativar Acesso às notificações).'; }
-        const a = acao === 'abrir_spotify' ? findApp(/spotify/i) : acao === 'abrir_radio' ? findApp(/r[aá]dio|\bfm\b/i) : findApp(new RegExp(String(app || '').replace(/[^\p{L}\p{N} ]/gu, ''), 'i'));
+        const a = acao === 'abrir_spotify' ? findApp(/spotify/i) : acao === 'abrir_radio' ? (findApp(/r[aá]dio|\bfm\b|tuner|\.radio/i)) : findApp(new RegExp(String(app || '').replace(/[^\p{L}\p{N} ]/gu, ''), 'i'));
         if (!a) return 'Não encontrei esse app na central.';
         m.launch(a.pkg);
         return `Abrindo ${a.label}.`;
@@ -626,6 +666,12 @@ async function boot() {
       } catch { lastScan = Date.now(); } finally { busyScan = false; }
     }, 15000);
   }
+
+  // Comandos de música falados direto (sem depender da IA): usam as mesmas ferramentas.
+  assistant.music = async (mq) => {
+    const tool = assistant.toolbox.find((t) => t.name === (mq.acao === 'tocar_musica' ? 'tocar_musica' : 'musica'));
+    return tool.run(mq.acao === 'tocar_musica' ? { busca: mq.busca, app: mq.app } : { acao: mq.acao, app: mq.app });
+  };
 
   // Contexto extra para o Claude: onde está, rota e o que está tocando.
   assistant.extraContext = () => {

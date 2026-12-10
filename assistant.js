@@ -8,6 +8,7 @@ import { answerLocally } from './assistant-local.js';
 import { buildAiContext } from './ai-service.js';
 import { matchNav } from './nav-service.js';
 import { matchReport } from './report.js';
+import { matchMusic } from './media-player.js';
 import { matchCheck } from './voice-checkup.js';
 import { isSoulTone, soulReply, soulFallback, buildSoulPrompt, cleanReply, telemetryText, liveValues, getBrain, resetBrain, feelReply } from './alma-soul.js';
 
@@ -204,6 +205,16 @@ export class Assistant extends Emitter {
       if (cmd === 'standby') this.#speak(text);
       return { text, local: true };
     }
+    // Música e rádio: "abre o rádio", "toca Damares", "pausa", "próxima" (na hora, sem IA).
+    const mq = this.music ? matchMusic(q) : null;
+    if (mq) {
+      let t;
+      try { t = await this.music(mq); } catch { t = 'Não consegui mexer na música agora.'; }
+      this.#push('assistant', t, { local: true, soul: true });
+      await this.#persist();
+      if (!['pausar', 'proxima', 'anterior', 'tocar'].includes(mq.acao)) this.#speak(t);
+      return { text: t, local: true };
+    }
     // Relatório: "como foi o dia", "compara com ontem", "quanto rodei essa semana".
     const rq = this.report ? matchReport(q) : null;
     if (rq) {
@@ -325,7 +336,9 @@ export class Assistant extends Emitter {
       // Se a IA demorar, avisa que está pensando (no carro, silêncio parece travamento).
       const waitT = setTimeout(() => { if (this.busy) this.#speak(this.tone === 'debochado' ? 'Peraí, deixa eu pensar.' : 'Um instante.'); }, 1800);
       try {
-        const history = this.messages.filter((m) => (m.role === 'user' || m.role === 'assistant') && !m.error && !/^\(IA indisponível/.test(m.text || '')).slice(claude ? -24 : -10).map((m) => ({ role: m.role, content: m.text }));
+        const history = this.messages.filter((m) => (m.role === 'user' || m.role === 'assistant') && !m.error && !/^\(IA indisponível/.test(m.text || '')).slice(claude ? -14 : -10).map((m) => ({ role: m.role, content: m.text }));
+        // Pergunta nova cancela a anterior que ainda estava esperando (responde só a mais recente).
+        try { this.ai.cancel?.(); } catch { /* ignora */ }
         const res = await this.ai.ask({
           messages: history,
           tools: claude ? this.toolbox || [] : undefined,

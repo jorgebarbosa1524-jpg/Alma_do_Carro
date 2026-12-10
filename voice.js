@@ -217,8 +217,8 @@ export class VoiceService extends Emitter {
         this.lastError = err?.message || 'voz-gemini';
         this.speaking = false;
         this.emit('speaking', false);
-        // Cai na voz do aparelho; se nem ela puder falar, solta o microfone (não fica preso "ouvindo").
-        if (!this.speak(text, { interrupt: false, noExt: true })) this.#resume();
+        // Cai na voz do aparelho (só o que faltou falar); se nem ela puder, solta o microfone.
+        if (!this.speak(err?.remaining || text, { interrupt: false, noExt: true })) this.#resume();
       });
     return true;
   }
@@ -259,7 +259,7 @@ export class VoiceService extends Emitter {
 
   #convoIdle() {
     clearTimeout(this.convoTimer);
-    const min = Number(this.getSetting('assistant.convoMinutes', 3)) || 3;
+    const min = Number(this.getSetting('assistant.convoMinutes', 1)) || 1;
     this.convoTimer = setTimeout(() => { if (this.convo) { this.setConvo(false); this.emit('convo-timeout'); } }, min * 60000);
   }
 

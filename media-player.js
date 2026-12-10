@@ -95,3 +95,30 @@ export function createMediaPlayer() {
   start();
   return { pill, panel, toggle, refresh, start, stop };
 }
+
+const normTxt = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+/**
+ * Comandos de música falados (funcionam com ou sem IA):
+ * "abre o rádio", "abre o Spotify", "toca Damares", "pausa a música", "próxima", "volta a música".
+ * Devolve { acao, busca? } ou null.
+ */
+export function matchMusic(text) {
+  const t = normTxt(text);
+  if (!t) return null;
+  if (/^(abre|abrir|abra|liga|ligar|coloca|colocar|bota|botar|poe|quero) (o |no |a )?(radio|fm)\b/.test(t)) return { acao: 'abrir_radio' };
+  if (/^(abre|abrir|abra|liga|ligar) (o |no )?spotify\b/.test(t)) return { acao: 'abrir_spotify' };
+  if (/^(abre|abrir|abra|liga|ligar) (o |no )?(youtube music|deezer)\b/.test(t)) return { acao: 'abrir_app', app: t.includes('deezer') ? 'deezer' : 'youtube music' };
+  if (/^(pausa|pausar|pause|para|parar|pare)( a| o)? (musica|som|radio|spotify)\b/.test(t) || /^(pausa|pausar|pause)$/.test(t)) return { acao: 'pausar' };
+  if (/^(proxima|passa|pula|avanca)( a)?( musica| faixa)?$/.test(t) || /^proxima (musica|faixa)\b/.test(t)) return { acao: 'proxima' };
+  if (/^(musica anterior|volta (a )?musica|faixa anterior|anterior)$/.test(t)) return { acao: 'anterior' };
+  if (/^(continua|continuar|volta a tocar|despausa|play|retoma)( a)?( musica| som)?$/.test(t)) return { acao: 'tocar' };
+  if (/^(que|qual) musica (e essa|esta tocando|ta tocando)|^o que (esta|ta) tocando/.test(t)) return { acao: 'o_que_toca' };
+  const m = t.match(/^(?:toca|tocar|toque|coloca|bota|poe|quero ouvir|bota pra tocar|coloca pra tocar)(?: uma| um| a| o)?(?: musica| musicas| som| hino| louvor)?(?: d[aoe]s?)? (.{2,})$/);
+  if (m && !/^(alarme|buzina)/.test(m[1])) {
+    const app = /\b(no|pelo) youtube( music)?\b/.test(m[1]) ? 'youtube_music' : 'spotify';
+    const busca = m[1].replace(/\b(no|pelo|na) (spotify|youtube music|youtube|deezer)\b/g, '').trim();
+    if (busca && busca !== 'musica') return { acao: 'tocar_musica', busca, app };
+  }
+  return null;
+}

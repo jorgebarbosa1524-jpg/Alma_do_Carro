@@ -528,10 +528,9 @@ class BeepMuter(ctx: Context) {
         val end = SystemClock.uptimeMillis() + ms
         if (end > until) until = end
         if (muted.isEmpty()) {
-            val streams = arrayListOf(AudioManager.STREAM_SYSTEM, AudioManager.STREAM_NOTIFICATION)
-            // No carro (Android Auto) a mídia nunca é silenciada: o Spotify pode estar só pausado
-            // por um instante e voltaria cortado.
-            if (!am.isMusicActive && !Alma.carConnected) streams += AudioManager.STREAM_MUSIC
+            // A mídia (STREAM_MUSIC) NUNCA é silenciada: o rádio da central (sintonizador) não aparece
+            // como "música tocando" e ficava mudo até reiniciar a central. Só os sons de sistema.
+            val streams = arrayListOf(AudioManager.STREAM_SYSTEM, AudioManager.STREAM_NOTIFICATION, AudioManager.STREAM_RING, AudioManager.STREAM_DTMF)
             for (st in streams) {
                 try {
                     if (!am.isStreamMute(st)) {

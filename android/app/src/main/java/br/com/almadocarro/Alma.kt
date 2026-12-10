@@ -91,6 +91,8 @@ object Alma {
             try { PcmPlayer.stop() } catch (_: Throwable) { }
             try { tts.cancel() } catch (_: Throwable) { }
             try { beep.unmuteNow(); beep.ensureMediaAudible() } catch (_: Throwable) { }
+            // devolve o som para o rádio/Spotify (larga o foco de áudio na hora)
+            try { focus.releaseNow(FocusManager.SPEAK); focus.releaseNow(FocusManager.LISTEN) } catch (_: Throwable) { }
             try { Bubble.armed = false; Bubble.hide() } catch (_: Throwable) { }
             Thread { try { obd.disconnect() } catch (_: Throwable) { } }.start()
             try { app.stopService(Intent(app, AlmaService::class.java)) } catch (_: Throwable) { }

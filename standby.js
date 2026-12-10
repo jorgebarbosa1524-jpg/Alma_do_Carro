@@ -130,7 +130,7 @@ export class StandbyMode extends Emitter {
       this.voice.on('convo', () => this.#paintMic()),
       // Erro do microfone: aparece na legenda (os avisos normais ficam escondidos atrás desta tela).
       this.voice.on('error', (e) => { if (e?.message) { this.captionUser.textContent = ''; this.captionText.textContent = `Microfone: ${e.message}`; } }),
-      this.voice.on('convo-timeout', () => { this.captionUser.textContent = ''; this.captionText.textContent = 'Desliguei o microfone (3 minutos sem conversa).'; }),
+      this.voice.on('convo-timeout', () => { this.captionUser.textContent = ''; this.captionText.textContent = 'Desliguei o microfone (ninguém falou por um tempo). Dois toques liga de novo.'; }),
       this.settings.on('change', (p) => { if (p.startsWith('assistant.')) this.#paintMic(); }),
     ];
     this.#scheduleIdleAnimations();

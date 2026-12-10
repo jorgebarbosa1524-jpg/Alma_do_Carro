@@ -166,8 +166,14 @@ object Media {
     }
 
     fun launch(pkg: String): Boolean = try {
-        val i = ctx.packageManager.getLaunchIntentForPackage(pkg) ?: return false
-        ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val i = ctx.packageManager.getLaunchIntentForPackage(pkg)
+            ?: ctx.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+                .firstOrNull { it.activityInfo?.packageName == pkg }
+                ?.let { Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(pkg, it.activityInfo.name) }
+            ?: return false
+        // abre a partir da tela do Bolt (algumas centrais bloqueiam abrir apps "do fundo")
+        val starter = Alma.activity ?: ctx
+        Alma.main.post { try { starter.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)) } catch (_: Throwable) { } }
         true
     } catch (_: Throwable) { false }
 

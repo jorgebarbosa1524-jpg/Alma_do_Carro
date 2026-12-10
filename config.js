@@ -76,7 +76,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     volume: 1,
     micEnabled: true,
     listenMode: 'tap',
-    convoMinutes: 3,
+    convoMinutes: 1,
     avatar: 'carro',
     autoComment: true,
     announceAlerts: true,

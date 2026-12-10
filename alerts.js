@@ -183,9 +183,14 @@ export class AlertEngine extends Emitter {
     }
 
     const o = this.ctx.obd;
-    if (e.source === 'obd' && o) {
-      if (o.state === 'reconnecting') add({ key: 'obd-link', level: 'attention', title: 'Reconectando ao OBD2', message: `Conexão com o adaptador perdida; tentativa ${o.reconnectAttempt}.`, holdMs: 0, clearMs: 500 });
-      else if (o.state === 'error') add({ key: 'obd-link', level: 'attention', title: 'OBD2 desconectado', message: o.lastError || 'Conexão com o adaptador encerrada.', holdMs: 0, clearMs: 500 });
+    // OBD2 caiu: avisa UMA vez por queda (carro desligado = adaptador desliga). Enquanto o Bolt
+    // tenta reconectar sozinho, não repete o aviso; volta a avisar só depois de reconectar e cair de novo.
+    if (o && o.state === 'ready') this._obdLinkAnnounced = false;
+    if (e.source === 'obd' && o && (o.state === 'reconnecting' || o.state === 'error')) {
+      if (!this._obdLinkAnnounced) {
+        add({ key: 'obd-link', level: 'attention', title: 'OBD2 desconectado', message: 'O adaptador desconectou (o carro foi desligado?). Quando o carro ligar, eu reconecto sozinho.', holdMs: 0, clearMs: 500 });
+        this._obdLinkAnnounced = true;
+      }
     }
     if (e.source === 'simulation' && this.ctx.simLinkUp === false) {
       add({ key: 'obd-link', level: 'attention', title: 'Enlace OBD2 interrompido (simulação)', message: 'O enlace OBD2 simulado caiu; os dados ficarão desatualizados até o retorno.', holdMs: 0, clearMs: 500 });

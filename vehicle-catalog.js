@@ -11,10 +11,8 @@ export const BOLT_VEHICLE_IMAGES = {
   saveiro: {
     name: 'Volkswagen Saveiro',
     colors: {
-      prata: 'saveiro_prata.png',
-      branco: 'saveiro_branco.png',
-      preto: 'saveiro_preto.png',
-      vermelho: 'saveiro_vermelho.png',
+      // só a branca tem foto no projeto (as outras cores ainda não existem)
+      branco: 'saveiro_branco.webp',
     },
   },
   renegade: {

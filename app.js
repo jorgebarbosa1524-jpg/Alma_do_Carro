@@ -795,6 +795,31 @@ async function seedGarage(db, garage, settings, profile = null) {
   } catch (err) {
     console.warn('Não foi possível cadastrar o veículo inicial', err);
   }
+  await seedExtraVehicles(db, garage, profile);
+}
+
+/**
+ * Carros extras do perfil de fábrica (ex.: a Saveiro do serviço na versão EcoSport).
+ * Roda também em quem já tem o app instalado: cada carro entra uma única vez, sem trocar o
+ * carro ativo e sem mexer nos que já existem. Se o motorista apagar, não volta sozinho.
+ */
+async function seedExtraVehicles(db, garage, profile) {
+  const extras = Array.isArray(profile?.extraVehicles) ? profile.extraVehicles : [];
+  for (const ev of extras) {
+    if (!ev?.key || !ev.tech) continue;
+    const key = `seed.${profile.id}.extra.${ev.key}`;
+    try {
+      if (await db.get('kv', key)) continue;
+      const same = garage.list({ includeArchived: true }).find((v) => v.tech?.make === ev.tech.make && v.tech?.model === ev.tech.model && Number(v.tech?.year) === Number(ev.tech.year));
+      if (!same) {
+        const { key: _k, ...vehicle } = ev;
+        await garage.save(vehicle);
+      }
+      await db.put('kv', { key, value: true });
+    } catch (err) {
+      console.warn('Não foi possível cadastrar o carro extra', ev.key, err);
+    }
+  }
 }
 
 async function bootDb() {

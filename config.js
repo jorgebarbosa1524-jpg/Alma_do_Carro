@@ -62,7 +62,7 @@ export const SPEED_DISPLAY_MAX = 240;
 
 export const DEFAULT_SETTINGS = Object.freeze({
   driver: { name: 'Jorge' },
-  appearance: { theme: 'dark', accent: 'cyan' },
+  appearance: { theme: 'dark', accent: 'cyan', preset: 'neon' },
   layout: { orientation: 'auto', navCollapsed: false },
   assistant: {
     enabled: true,

@@ -32,6 +32,22 @@ const METRICS = [
 
 const WEEK = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const MONTH = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+const WEEK_LONG = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'];
+const MONTH_LONG = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+
+/* Clima lá fora (Open-Meteo, sem chave). Uma consulta a cada 30 min, só com posição do GPS e internet. */
+const weather = { temp: null, at: 0, busy: false };
+async function refreshWeather(pos) {
+  if (weather.busy || !pos || !Number.isFinite(pos.lat) || Date.now() - weather.at < 30 * 60000) return;
+  weather.busy = true;
+  try {
+    const u = `https://api.open-meteo.com/v1/forecast?latitude=${pos.lat.toFixed(2)}&longitude=${pos.lon.toFixed(2)}&current=temperature_2m`;
+    const r = await fetch(u, { cache: 'no-store' });
+    const j = await r.json();
+    const t = Number(j?.current?.temperature_2m);
+    if (Number.isFinite(t)) { weather.temp = Math.round(t); weather.at = Date.now(); }
+  } catch { /* sem internet: a temperatura só não aparece */ } finally { weather.busy = false; }
+}
 const pad = (n) => String(n).padStart(2, '0');
 
 export function mountDashboard(root, ctx) {
@@ -136,9 +152,11 @@ export function mountDashboard(root, ctx) {
   const standbyHead = h('button', { type: 'button', class: 'ck-ibtn ck-standby-h', 'aria-label': 'Modo espera do Bolt', title: 'Modo espera', on: { click: () => ctx.standby?.enter() } }, ic('moon', 22));
   const clockT = h('strong', {});
   const clockD = h('small', {});
-  const clock = h('div', { class: 'ck-clock', 'aria-hidden': 'true' }, clockT, clockD);
+  const clockL = h('small', { class: 'ck-datelong' });
+  const wxTemp = h('span', { class: 'ck-wx', hidden: true });
+  const clock = h('div', { class: 'ck-clock', 'aria-hidden': 'true' }, clockT, clockD, clockL);
   const simTag = h('span', { class: 'ck-simtag', hidden: true }, 'SIMULAÇÃO');
-  const header = h('header', { class: 'ck-header' }, menuBtn, logo, vWrap, h('span', { class: 'ck-sp' }), simTag, connChip, netChip, bell, standbyHead, gear, clock);
+  const header = h('header', { class: 'ck-header' }, menuBtn, logo, vWrap, h('span', { class: 'ck-sp' }), simTag, connChip, netChip, bell, standbyHead, gear, wxTemp, clock);
 
   /* ---------- indicadores ---------- */
   const tiles = {};
@@ -236,6 +254,11 @@ export function mountDashboard(root, ctx) {
     const d = new Date();
     setText(clockT, `${pad(d.getHours())}:${pad(d.getMinutes())}`);
     setText(clockD, `${WEEK[d.getDay()]}, ${d.getDate()} ${MONTH[d.getMonth()]}`);
+    setText(clockL, `${WEEK_LONG[d.getDay()]}, ${d.getDate()} de ${MONTH_LONG[d.getMonth()]}`);
+    refreshWeather(ctx.nav?.pos).then(() => {
+      wxTemp.hidden = weather.temp == null;
+      if (weather.temp != null) setText(wxTemp, `${weather.temp}°`);
+    });
   };
 
   const renderStatus = () => {
@@ -325,6 +348,7 @@ export function mountDashboard(root, ctx) {
       }
       const w = `${(frac * 100).toFixed(0)}%`;
       if (t.fill.style.width !== w) t.fill.style.width = w;
+      t.el.style.setProperty('--p', frac.toFixed(3));
     }
 
     const unit = settings.get('display.consumptionUnit', 'kml');

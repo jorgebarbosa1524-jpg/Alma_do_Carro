@@ -361,6 +361,8 @@ async function boot() {
     document.documentElement.dataset.theme = resolved;
     document.querySelector('meta[name=theme-color]')?.setAttribute('content', resolved === 'light' ? '#EEF3F8' : '#070B11');
     document.documentElement.dataset.accent = settings.get('appearance.accent', 'cyan');
+    // Tema do painel: 'classico' = visual de antes; 'neon' e 'esportivo' = mostradores redondos e fundo animado
+    document.documentElement.dataset.preset = settings.get('appearance.preset', 'neon');
     const acc = APP_ACCENTS[settings.get('appearance.accent', 'cyan')] || APP_ACCENTS.cyan;
     document.documentElement.style.setProperty('--acc-a', acc.a);
     document.documentElement.style.setProperty('--acc-b', acc.b);
@@ -733,7 +735,7 @@ async function boot() {
   garage.on('change', () => { engine.setVehicle(garage.active()); if (currentId === 'panel') route(); });
   engine.setVehicle(garage.active());
   settings.on('change', (path) => {
-    if (path.startsWith('appearance.') || path.startsWith('layout.')) applyAppearance();
+    if (path === 'appearance' || path.startsWith('appearance.') || path.startsWith('layout.')) applyAppearance();
   });
   window.addEventListener('resize', applyOrientation);
   mq.addEventListener?.('change', applyAppearance);

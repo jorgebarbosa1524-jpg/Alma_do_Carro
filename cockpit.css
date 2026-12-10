@@ -378,3 +378,91 @@
   :root[data-preset="neon"] .ck-tile .ck-num, :root[data-preset="esportivo"] .ck-tile .ck-num { font-size: 1.5rem; }
 }
 @media (prefers-reduced-motion: reduce) { .cockpit::before, .cockpit::after { animation: none !important; } }
+
+/* =====================================================================================
+   PAINEL 2 — estilo central (Configurações > Aparência > Painel)
+   Fundo inteiro com textura, carro solto no meio, velocidade e consumo em números grandes,
+   mostradores redondos pequenos em cima, atalhos e música embaixo. Usa as cores do tema.
+   ===================================================================================== */
+.v2-big, .v2-bottom { display: none; }
+.cockpit.ck-v2 { --v2c: var(--k-cyan); gap: 6px; }
+:root[data-preset="esportivo"] .cockpit.ck-v2 { --v2c: #FF3B4E; }
+/* textura de raios/veias por cima da fumaça */
+.cockpit.ck-v2 { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='360' viewBox='0 0 640 360'%3E%3Cg fill='none' stroke='%23ffffff' stroke-opacity='.09' stroke-width='1.4'%3E%3Cpath d='M0 80 L60 95 L90 70 L150 110 L210 90 L260 130 L330 100'/%3E%3Cpath d='M640 40 L580 70 L540 55 L480 100 L430 85 L390 130'/%3E%3Cpath d='M20 300 L90 270 L140 290 L200 250 L250 265'/%3E%3Cpath d='M620 320 L560 290 L520 310 L470 270 L420 285 L380 250'/%3E%3Cpath d='M300 0 L310 40 L290 70 L320 110'/%3E%3C/g%3E%3C/svg%3E"); background-size: cover; }
+
+/* cabeçalho enxuto */
+.cockpit.ck-v2 .ck-header { min-height: 46px; }
+
+/* mostradores pequenos em cima: 3 à esquerda, 2 à direita (consumo vira número grande) */
+.cockpit.ck-v2 .ck-header { order: -2; }
+.cockpit.ck-v2 .ck-metrics { order: -1; display: grid; grid-template-columns: repeat(3, auto) minmax(0, 1fr) repeat(2, auto); gap: 10px; align-items: start; }
+.cockpit.ck-v2 .ck-tile[data-param="consumption"] { display: none; }
+.cockpit.ck-v2 .ck-tile[data-param="coolantTemp"] { grid-column: 1; grid-row: 1; }
+.cockpit.ck-v2 .ck-tile[data-param="batteryVoltage"] { grid-column: 2; grid-row: 1; }
+.cockpit.ck-v2 .ck-tile[data-param="fuelLevel"] { grid-column: 3; grid-row: 1; }
+.cockpit.ck-v2 .ck-tile[data-param="intakeTemp"] { grid-column: 5; grid-row: 1; }
+.cockpit.ck-v2 .ck-tile[data-param="engineLoad"] { grid-column: 6; grid-row: 1; }
+.cockpit.ck-v2 .ck-tile {
+  position: relative; width: 78px; min-height: 0; padding: 0; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  background: none !important; border: 0 !important; box-shadow: none !important; backdrop-filter: none;
+}
+.cockpit.ck-v2 .ck-tile .ck-bar, .cockpit.ck-v2 .ck-tile .ck-sub, .cockpit.ck-v2 .ck-tile .ck-src { display: none; }
+.cockpit.ck-v2 .ck-tile .ck-ico { position: relative; width: 60px; height: 60px; display: grid; place-items: center; border-radius: 50%; color: var(--tc); }
+.cockpit.ck-v2 .ck-tile .ck-ico svg { opacity: 0; }
+.cockpit.ck-v2 .ck-tile .ck-ico::before {
+  content: ""; position: absolute; inset: 0; border-radius: 50%;
+  background: conic-gradient(from 225deg, var(--tc) calc(var(--p, 0) * 270deg), rgba(255, 255, 255, .12) 0 270deg, transparent 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+  filter: drop-shadow(0 0 4px var(--tc));
+}
+.cockpit.ck-v2 .ck-tile .ck-tbody { display: contents; }
+.cockpit.ck-v2 .ck-tile .ck-val { position: absolute; top: 30px; left: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; line-height: 1; }
+.cockpit.ck-v2 .ck-tile .ck-num { font-size: 1.1rem; font-weight: 800; text-shadow: none; }
+.cockpit.ck-v2 .ck-tile .ck-unit { font-size: .55rem; color: var(--k-mut); }
+.cockpit.ck-v2 .ck-tile .ck-label { order: 2; font-size: .58rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--k-mut); text-align: center; white-space: normal; line-height: 1.1; }
+
+/* meio: velocidade | carro | consumo */
+.cockpit.ck-v2 .ck-main { grid-template-columns: minmax(0, 1fr) minmax(0, 2.3fr) minmax(0, 1fr); grid-template-areas: "spd car con"; gap: 8px; flex: 1 1 auto; min-height: 0; }
+.cockpit.ck-v2 .ck-speed, .cockpit.ck-v2 .ck-rpm, .cockpit.ck-v2 .ck-asst, .cockpit.ck-v2 .ck-info { display: none !important; }
+.cockpit.ck-v2 .ck-stagewrap { grid-area: car; min-height: 0; }
+.cockpit.ck-v2 .stage { background: none !important; border: 0 !important; box-shadow: none !important; }
+.cockpit.ck-v2 .stage-room { background: none !important; }
+.cockpit.ck-v2 .sr-wall, .cockpit.ck-v2 .sr-floor, .cockpit.ck-v2 .sr-ceiling, .cockpit.ck-v2 .sr-strip, .cockpit.ck-v2 .sr-plate { display: none !important; }
+.cockpit.ck-v2 .stage-room::before, .cockpit.ck-v2 .stage-room::after, .cockpit.ck-v2 .stage::before, .cockpit.ck-v2 .stage::after { display: none !important; }
+.cockpit.ck-v2 .v2-big { position: relative; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 0 18px; min-width: 0; }
+.cockpit.ck-v2 .v2-speed { grid-area: spd; border-left: 0; }
+.cockpit.ck-v2 .v2-cons { grid-area: con; align-items: flex-end; text-align: right; }
+.v2-label { font-size: .7rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--k-mut); }
+.v2-valrow { display: flex; align-items: baseline; gap: 6px; }
+.v2-num { font-size: clamp(2.6rem, 6.5vw, 4.6rem); font-weight: 800; line-height: 1; color: var(--k-white); text-shadow: 0 0 18px var(--v2c); font-variant-numeric: tabular-nums; }
+.v2-unit { font-size: .9rem; font-weight: 800; color: var(--v2c); }
+.v2-subline { font-size: .75rem; color: var(--k-mut); white-space: nowrap; }
+.v2-vbar { position: absolute; top: 10%; bottom: 10%; width: 4px; border-radius: 3px; background: rgba(255, 255, 255, .10); overflow: hidden; display: flex; align-items: flex-end; }
+.v2-speed .v2-vbar { left: 0; } .v2-cons .v2-vbar { right: 0; }
+.v2-vbar i { display: block; width: 100%; height: 100%; background: var(--v2c); box-shadow: 0 0 10px var(--v2c); transition: height .5s; }
+.v2-speed .v2-vbar i { height: 0; }
+
+/* embaixo: atalhos e barra de música */
+.cockpit.ck-v2 .v2-bottom { display: flex; flex-direction: column; gap: 6px; flex: none; }
+.v2-dock { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; gap: 8px; }
+.v2-app { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--k-line); background: rgba(10, 12, 26, .72); color: var(--k-white); font-weight: 700; font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; transform: skewX(-12deg); cursor: pointer; }
+.v2-app > * { transform: skewX(12deg); }
+.v2-app svg { color: var(--v2c); }
+.v2-app:active { background: var(--v2c); color: #000; }
+.v2-app-sq { padding: 0 16px; }
+.v2-media { display: flex; align-items: center; gap: 6px; min-height: 52px; padding: 0 10px; border-radius: 14px; background: rgba(6, 7, 16, .78); border: 1px solid var(--k-line); }
+.v2-mbtn { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border: 0; border-radius: 50%; background: none; color: var(--k-white); cursor: pointer; }
+.v2-mbtn:active { background: rgba(255, 255, 255, .12); }
+.v2-play { width: 46px; height: 46px; background: var(--v2c); color: #000; box-shadow: 0 0 14px var(--v2c); }
+.v2-mtext { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; line-height: 1.2; }
+.v2-mtext strong { font-size: .9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.v2-mtext small { font-size: .72rem; color: var(--k-mut); }
+
+@media (max-width: 760px) {
+  .cockpit.ck-v2 .ck-main { grid-template-columns: 1fr 1fr; grid-template-areas: "car car" "spd con"; }
+  .cockpit.ck-v2 .ck-metrics { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .cockpit.ck-v2 .ck-tile { grid-column: auto !important; width: auto; }
+  .v2-dock { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .v2-app-sq { display: none; }
+}

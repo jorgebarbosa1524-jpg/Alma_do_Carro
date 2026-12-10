@@ -38,6 +38,7 @@ export function mountSettings(root, ctx) {
       card('Motorista', { iconName: 'user' }, field('Nome', input({ value: s.get('driver.name', ''), placeholder: 'Como o carro chama você (fica só neste dispositivo)', on: { change: (e) => s.set('driver.name', e.target.value.trim()) } }))),
 
       card('Aparência', { iconName: 'palette' },
+        row('Painel', 'Painel 1: velocímetro e conta-giros. Painel 2: estilo central, números grandes e atalhos embaixo.', segmented([['v1', 'Painel 1'], ['v2', 'Painel 2']], s.get('layout.panel') || 'v1', set('layout.panel'))),
         row('Tema do painel', 'Neon e Esportivo: mostradores redondos e fundo animado. Clássico: o visual de antes.', segmented([['neon', 'Neon azul'], ['esportivo', 'Esportivo'], ['classico', 'Clássico']], s.get('appearance.preset') || 'neon', set('appearance.preset'))),
         row('Tema', 'Automático segue o sistema.', segmented([['dark', 'Escuro'], ['light', 'Claro'], ['auto', 'Automático']], s.get('appearance.theme'), set('appearance.theme'))),
         row('Cor de destaque', null, h('div', { class: 'swatches' }, Object.entries(ACCENTS).map(([id, a]) => h('button', { type: 'button', class: `swatch ${s.get('appearance.accent') === id ? 'on' : ''}`, style: { background: `linear-gradient(135deg, ${a.a}, ${a.b})` }, 'aria-label': a.label, title: a.label, on: { click: () => { s.set('appearance.accent', id); render(); } } }))))),

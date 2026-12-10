@@ -243,6 +243,74 @@ export function mountDashboard(root, ctx) {
     h('div', { class: 'ck-info' }, alertCard, vehicleCard, tripCard, simCard));
   root.append(cockpit);
 
+  /* ---------- PAINEL 2 (estilo central): números grandes, carro solto no fundo, atalhos e música embaixo ----------
+     Mesmos dados e mesmo carro; só muda a montagem da tela. Escolha em Configurações > Aparência > Painel. */
+  const v2SpeedNum = h('strong', { class: 'v2-num' }, '—');
+  const v2Rpm = h('small', { class: 'v2-subline' });
+  const v2SpeedBar = h('i');
+  const v2Speed = h('div', { class: 'v2-big v2-speed' }, h('span', { class: 'v2-label' }, 'Velocidade'), h('div', { class: 'v2-valrow' }, v2SpeedNum, h('span', { class: 'v2-unit' }, 'km/h')), v2Rpm, h('div', { class: 'v2-vbar' }, v2SpeedBar));
+  const v2ConsNum = h('strong', { class: 'v2-num' }, '—');
+  const v2ConsUnit = h('span', { class: 'v2-unit' }, 'km/L');
+  const v2ConsSub = h('small', { class: 'v2-subline' });
+  const v2ConsLabel = h('span', { class: 'v2-label' }, 'Consumo');
+  const v2Cons = h('div', { class: 'v2-big v2-cons' }, v2ConsLabel, h('div', { class: 'v2-valrow' }, v2ConsNum, v2ConsUnit), v2ConsSub, h('div', { class: 'v2-vbar' }, h('i')));
+  const nativeMedia = () => globalThis.BoltNative?.media || null;
+  const skipIcon = (back) => {
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('width', '20'); svg.setAttribute('height', '20');
+    const path = document.createElementNS(NS, 'path');
+    path.setAttribute('fill', 'currentColor');
+    path.setAttribute('d', back ? 'M6 5h2v14H6zM20 5v14L9 12z' : 'M16 5h2v14h-2zM4 5l11 7-11 7z');
+    svg.append(path);
+    return svg;
+  };
+  const SHORTCUTS = [
+    { pkg: 'com.waze', label: 'Waze', icon: 'road' },
+    { pkg: 'com.google.android.apps.maps', label: 'Google Maps', icon: 'pin' },
+    { pkg: 'com.spotify.music', label: 'Spotify', icon: 'wave' },
+    { pkg: 'com.google.android.apps.youtube.music', label: 'YouTube Music', icon: 'play' },
+  ];
+  const openApp = (pkg, label) => {
+    const m = nativeMedia();
+    let ok = false;
+    try { ok = m ? m.launch(pkg) !== false : false; } catch { ok = false; }
+    if (!ok) toast(`${label} não está instalado nesta central.`, 'warn');
+  };
+  const v2Dock = h('nav', { class: 'v2-dock', 'aria-label': 'Atalhos' },
+    ...SHORTCUTS.map((a) => h('button', { type: 'button', class: 'v2-app', on: { click: () => openApp(a.pkg, a.label) } }, ic(a.icon, 18), h('span', {}, a.label))),
+    h('button', { type: 'button', class: 'v2-app v2-app-sq', 'aria-label': 'Mapa do Bolt', on: { click: () => ctx.navigate('map') } }, ic('road', 18), h('span', {}, 'Mapa')));
+  const v2Title = h('strong', {}, 'Nenhuma música tocando');
+  const v2Artist = h('small', {}, 'Toque no play para retomar');
+  const v2Play = h('button', { type: 'button', class: 'v2-mbtn v2-play', 'aria-label': 'Tocar ou pausar', on: { click: () => { nativeMedia()?.cmd('toggle'); setTimeout(paintMedia, 400); } } }, ic('play', 22));
+  const talk = () => {
+    try {
+      if (globalThis.__almaNative?.command) globalThis.__almaNative.command('talk');
+      else ctx.voice?.startListening?.({ mode: 'tap' });
+    } catch { /* ignora */ }
+  };
+  const v2Media = h('div', { class: 'v2-media' },
+    h('button', { type: 'button', class: 'v2-mbtn', 'aria-label': 'Falar com o Bolt', on: { click: talk } }, ic('mic', 20)),
+    h('button', { type: 'button', class: 'v2-mbtn', 'aria-label': 'Música anterior', on: { click: () => nativeMedia()?.cmd('prev') } }, skipIcon(true)),
+    h('div', { class: 'v2-mtext' }, v2Title, v2Artist),
+    v2Play,
+    h('button', { type: 'button', class: 'v2-mbtn', 'aria-label': 'Próxima música', on: { click: () => nativeMedia()?.cmd('next') } }, skipIcon(false)),
+    h('button', { type: 'button', class: 'v2-mbtn', 'aria-label': 'Modo espera do Bolt', on: { click: () => ctx.standby?.enter() } }, ic('moon', 20)),
+    h('button', { type: 'button', class: 'v2-mbtn', 'aria-label': 'Configurações', on: { click: () => ctx.navigate('settings') } }, ic('sliders', 20)));
+  const v2Bottom = h('div', { class: 'v2-bottom' }, v2Dock, v2Media);
+  cockpit.querySelector('.ck-main').append(v2Speed, v2Cons);
+  cockpit.append(v2Bottom);
+  function paintMedia() {
+    const m = nativeMedia();
+    if (!m) return;
+    let st = {};
+    try { st = m.state() || {}; } catch { st = {}; }
+    setText(v2Title, st.title || (st.pkg ? st.app || 'Música' : 'Nenhuma música tocando'));
+    setText(v2Artist, st.title ? st.artist || st.app || '' : 'Toque no play para retomar');
+    v2Play.replaceChildren(ic(st.playing ? 'pause' : 'play', 22));
+  }
+  const applyPanel = () => cockpit.classList.toggle('ck-v2', settings.get('layout.panel', 'v1') === 'v2');
+  applyPanel();
+
   /* ---------- atualização ---------- */
   const alertLevels = () => {
     const map = {};
@@ -330,8 +398,11 @@ export function mountDashboard(root, ctx) {
     const sp = engine.get('speed');
     const spOk = sp.validity === 'valid' || sp.validity === 'stale';
     speedG.update(spOk ? sp.value : null, { validity: sp.validity, note: validityText(sp) });
+    setText(v2SpeedNum, spOk && sp.value != null ? String(Math.round(sp.value)) : '—');
+    v2SpeedBar.style.height = `${spOk && sp.value != null ? Math.min(100, (sp.value / 180) * 100).toFixed(0) : 0}%`;
     const rp = engine.get('rpm');
     const rpOk = rp.validity === 'valid' || rp.validity === 'stale';
+    setText(v2Rpm, rpOk && rp.value != null ? `${Math.round(rp.value).toLocaleString('pt-BR')} RPM` : validityText(rp) || '');
     rpmG.update(rpOk ? rp.value : null, { validity: rp.validity, note: validityText(rp) || (rpOk && !explicitRedline ? 'Linha vermelha não informada' : '') });
 
     for (const m of METRICS) {
@@ -368,6 +439,12 @@ export function mountDashboard(root, ctx) {
       setText(c.unit, unit === 'kml' ? 'km/L' : 'L/100 km');
       setText(c.sub, `estimado ${methodText}`);
     }
+    // Painel 2: o mesmo consumo em número grande; parado mostra L/h (como no consumo parado do vídeo)
+    setText(v2ConsNum, c.num.textContent);
+    setText(v2ConsUnit, c.unit.textContent);
+    setText(v2ConsLabel, f.flowLph != null && f.instantKmL == null ? 'Consumo parado' : 'Consumo');
+    const tsum = ctx.trips.summary();
+    setText(v2ConsSub, tsum.active && tsum.avgKmL ? `Média da viagem ${fmtNum(tsum.avgKmL, 1)} km/L` : c.sub.textContent);
 
     const t = ctx.trips.summary();
     tripCard.dataset.active = t.active ? '1' : '0';
@@ -408,9 +485,11 @@ export function mountDashboard(root, ctx) {
   cleanups.push(settings.on('change', (p) => {
     if (p.startsWith('assistant.enabled') || p.startsWith('driver.')) renderStatus();
     else if (p.startsWith('cockpit.colors')) refreshStage();
+    else if (p === 'layout' || p.startsWith('layout.panel')) applyPanel();
     else schedule();
   }));
-  cleanups.push(ctx.onTick(() => { renderClock(); renderStatus(); schedule(); }));
+  let mediaN = 0;
+  cleanups.push(ctx.onTick(() => { renderClock(); renderStatus(); schedule(); if (cockpit.classList.contains('ck-v2') && ++mediaN % 3 === 0) paintMedia(); }));
   cleanups.push(ctx.trips.on('started', schedule), ctx.trips.on('stopped', schedule));
 
   return {

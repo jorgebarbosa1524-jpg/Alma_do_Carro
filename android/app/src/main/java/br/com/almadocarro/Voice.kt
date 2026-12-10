@@ -364,6 +364,13 @@ class NativeStt(private val ctx: Context) {
     private val audio = ctx.getSystemService(AudioManager::class.java)
 
     fun start(id: String, lang: String, partial: Boolean, wake: String = "Bolt", continuous: Boolean = false) {
+        // Trava de segurança: com o Bolt fora da tela (e sem Android Auto e sem a bolinha do Waze),
+        // o microfone NUNCA liga. Evita qualquer laço de escuta escondido apitando sem parar.
+        if (!Alma.activityVisible && !Alma.carVisible && !Bubble.armed) {
+            ev(id, "error", "aborted")
+            Alma.main.postDelayed({ ev(id, "end") }, 50)
+            return
+        }
         // O reconhecimento do Google pausa a música toda vez que começa a ouvir. Na escuta contínua
         // (que reinicia a cada poucos segundos) isso deixava o Spotify "pausa-toca". Com música
         // tocando e sem conversa em andamento, a escuta pelo nome espera a música parar; para falar

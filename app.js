@@ -58,6 +58,8 @@ async function boot() {
   await settings.load();
   // 1.8.0: o microfone deixa de ficar ouvindo sozinho (cortava o Spotify na multimídia).
   // Agora ele só liga pelo botão. Quem quiser a escuta pelo nome pode religar nas Configurações.
+  // 2.2.3: "sempre ouvindo pelo nome" removido (reiniciava o microfone sem parar).
+  if (settings.get('assistant.listenMode', 'tap') !== 'tap') settings.set('assistant.listenMode', 'tap');
   if (!settings.get('assistant.convoMigrated2', false)) {
     settings.set('assistant.convoMinutes', 1); // microfone ligado desliga após 1 min sem conversa (menos "plim")
     settings.set('assistant.convoMigrated2', true);

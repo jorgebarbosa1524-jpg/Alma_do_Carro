@@ -270,7 +270,11 @@ export class VoiceService extends Emitter {
       return false;
     }
     if (this.listening) return true;
+    // Escuta contínua só existe no modo conversa (botão do microfone). A escuta "sempre pelo nome"
+    // ficava reiniciando o microfone sem parar (apito e farol piscando) e foi removida.
+    if (mode === 'continuous' && !this.convo) return false;
     this.continuous = mode === 'continuous';
+    this._emptyRuns = 0;
     this.wantListening = true;
     this.#begin();
     return true;
@@ -301,6 +305,7 @@ export class VoiceService extends Emitter {
       this.emit('listening', true);
     };
     rec.onresult = (ev) => {
+      rec._gotResult = true;
       for (let i = ev.resultIndex; i < ev.results.length; i++) {
         const res = ev.results[i];
         const text = res[0].transcript;
@@ -377,10 +382,16 @@ export class VoiceService extends Emitter {
       this.listening = false;
       this.emit('listening', false);
       if (this.paused) return;
+      // Conversa ligada mas ninguém fala: depois de algumas voltas em silêncio, desliga sozinho
+      // (cada volta do microfone dá um "plim").
+      if (this.continuous && this.convo) {
+        this._emptyRuns = rec._gotResult ? 0 : (this._emptyRuns || 0) + 1;
+        if (this._emptyRuns >= 4) { this.setConvo(false); this.emit('convo-timeout'); return; }
+      }
       if (this.continuous && this.wantListening) {
         setTimeout(() => {
           if (this.wantListening && !this.listening) this.#begin();
-        }, this.restartDelay);
+        }, Math.max(this.restartDelay || 0, 600));
       } else this.wantListening = false;
     };
     try {

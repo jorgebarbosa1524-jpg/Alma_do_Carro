@@ -308,26 +308,31 @@
 :root[data-preset="esportivo"] .ck-tile[data-tone] { --tc: #FF4D5E; }
 :root[data-preset="esportivo"] .ck-tile[data-tone="amber"] { --tc: #FFB020; }
 
-/* fundo: fumaça neon que se move devagar (leve: só gradientes, sem imagem) */
-:root[data-preset="neon"] .app-shell[data-route="panel"],
-:root[data-preset="esportivo"] .app-shell[data-route="panel"] { background: var(--fxbg, #05060F); }
-:root[data-preset="neon"] .app-shell[data-route="panel"] { --fxbg: #05060F; }
-:root[data-preset="esportivo"] .app-shell[data-route="panel"] { --fxbg: #070405; }
-:root[data-preset="neon"] .cockpit, :root[data-preset="esportivo"] .cockpit { position: relative; isolation: isolate; }
+/* fundo: fumaça neon que se move (só gradientes, sem imagem e sem blur: leve e visível em qualquer central) */
+:root[data-preset="neon"] .app-shell[data-route="panel"] { background: #02030A; }
+:root[data-preset="esportivo"] .app-shell[data-route="panel"] { background: #050203; }
+:root[data-preset="neon"] .cockpit, :root[data-preset="esportivo"] .cockpit { position: relative; isolation: isolate; overflow: hidden; }
+:root[data-preset="neon"] .cockpit { --fx1: rgba(110, 60, 255, .55); --fx2: rgba(0, 170, 255, .42); --fx3: rgba(200, 60, 255, .38); }
+:root[data-preset="esportivo"] .cockpit { --fx1: rgba(235, 20, 45, .50); --fx2: rgba(140, 0, 20, .55); --fx3: rgba(255, 80, 40, .28); }
+:root[data-preset="neon"] .cockpit::before, :root[data-preset="esportivo"] .cockpit::before,
+:root[data-preset="neon"] .cockpit::after, :root[data-preset="esportivo"] .cockpit::after {
+  content: ""; position: absolute; z-index: -1; pointer-events: none; border-radius: 50%; will-change: transform;
+}
 :root[data-preset="neon"] .cockpit::before, :root[data-preset="esportivo"] .cockpit::before {
-  content: ""; position: absolute; inset: -10% -10% 0; z-index: -1; pointer-events: none; filter: blur(30px);
-  background:
-    radial-gradient(38% 30% at 22% 30%, var(--fx1), transparent 70%),
-    radial-gradient(34% 34% at 78% 26%, var(--fx2), transparent 70%),
-    radial-gradient(46% 30% at 50% 78%, var(--fx3), transparent 72%),
-    radial-gradient(30% 22% at 12% 82%, var(--fx2), transparent 70%);
-  animation: ck-smoke 26s ease-in-out infinite alternate;
+  width: 75%; height: 85%; left: -12%; top: 5%;
+  background: radial-gradient(closest-side, var(--fx1), transparent), radial-gradient(closest-side at 70% 60%, var(--fx3), transparent);
+  animation: ck-smoke-a 14s ease-in-out infinite alternate;
 }
-@keyframes ck-smoke {
-  0% { transform: translate3d(0, 0, 0) scale(1); }
-  50% { transform: translate3d(-3%, 2%, 0) scale(1.08) rotate(2deg); }
-  100% { transform: translate3d(3%, -2%, 0) scale(1.04) rotate(-2deg); }
+:root[data-preset="neon"] .cockpit::after, :root[data-preset="esportivo"] .cockpit::after {
+  width: 70%; height: 80%; right: -14%; bottom: -10%;
+  background: radial-gradient(closest-side, var(--fx2), transparent), radial-gradient(closest-side at 30% 40%, var(--fx1), transparent);
+  animation: ck-smoke-b 18s ease-in-out infinite alternate;
 }
+@keyframes ck-smoke-a { 0% { transform: translate(0, 0) scale(1) rotate(0deg); } 100% { transform: translate(28%, -10%) scale(1.25) rotate(25deg); } }
+@keyframes ck-smoke-b { 0% { transform: translate(0, 0) scale(1.1) rotate(0deg); } 100% { transform: translate(-30%, -15%) scale(.9) rotate(-30deg); } }
+/* cartões mais escuros por cima da fumaça, para os números continuarem fáceis de ler */
+:root[data-preset="neon"] .ck-tile, :root[data-preset="neon"] .ck-card { background: rgba(6, 8, 22, .78); }
+:root[data-preset="esportivo"] .ck-tile, :root[data-preset="esportivo"] .ck-card { background: rgba(14, 4, 6, .80); }
 
 /* cabeçalho: data por extenso e clima, como na central */
 :root[data-preset="neon"] .ck-clock small:not(.ck-datelong), :root[data-preset="esportivo"] .ck-clock small:not(.ck-datelong) { display: none; }
@@ -337,10 +342,8 @@
 /* cartões com vidro escuro e borda colorida */
 :root[data-preset="neon"] .ck-tile, :root[data-preset="neon"] .ck-card,
 :root[data-preset="esportivo"] .ck-tile, :root[data-preset="esportivo"] .ck-card {
-  background: linear-gradient(180deg, rgba(14, 16, 34, .72), rgba(6, 7, 16, .82));
-  border-color: var(--k-line); backdrop-filter: blur(6px);
+  border-color: var(--k-line);
 }
-:root[data-preset="esportivo"] .ck-tile, :root[data-preset="esportivo"] .ck-card { background: linear-gradient(180deg, rgba(30, 10, 14, .72), rgba(10, 4, 6, .86)); }
 
 /* mostradores redondos: anel de progresso com o ícone dentro, valor grande ao lado */
 :root[data-preset="neon"] .ck-metrics, :root[data-preset="esportivo"] .ck-metrics { gap: 12px; }
@@ -363,15 +366,15 @@
 :root[data-preset="esportivo"] .ck-tile[data-param="consumption"] .ck-ico::before { background: conic-gradient(from 225deg, rgba(255, 255, 255, .10) 0 270deg, transparent 0); filter: none; }
 :root[data-preset="neon"] .ck-tile .ck-label, :root[data-preset="esportivo"] .ck-tile .ck-label { font-size: .76rem; color: var(--k-mut); white-space: normal; line-height: 1.15; overflow: visible; text-overflow: clip; }
 :root[data-preset="neon"] .ck-tile .ck-sub, :root[data-preset="esportivo"] .ck-tile .ck-sub { white-space: normal; line-height: 1.15; }
-:root[data-preset="neon"] .ck-tile .ck-num, :root[data-preset="esportivo"] .ck-tile .ck-num { font-size: 1.9rem; font-weight: 700; text-shadow: 0 0 14px color-mix(in srgb, var(--tc) 45%, transparent); }
+:root[data-preset="neon"] .ck-tile .ck-num, :root[data-preset="esportivo"] .ck-tile .ck-num { font-size: 1.9rem; font-weight: 700; text-shadow: 0 0 12px var(--tc); }
 
 /* velocímetro e conta-giros com brilho da cor do tema */
 :root[data-preset="neon"] .ck-speed, :root[data-preset="neon"] .ck-rpm,
-:root[data-preset="esportivo"] .ck-speed, :root[data-preset="esportivo"] .ck-rpm { filter: drop-shadow(0 0 14px color-mix(in srgb, var(--k-blue) 35%, transparent)); }
+:root[data-preset="esportivo"] .ck-speed, :root[data-preset="esportivo"] .ck-rpm { filter: drop-shadow(0 0 12px var(--k-blue)); }
 
 @media (max-width: 760px) {
   :root[data-preset="neon"] .ck-tile, :root[data-preset="esportivo"] .ck-tile { grid-template-columns: 1fr; grid-template-areas: "ico" "body"; justify-items: center; text-align: center; min-height: 0; }
   :root[data-preset="neon"] .ck-tile .ck-ico, :root[data-preset="esportivo"] .ck-tile .ck-ico { display: grid; width: 50px; height: 50px; }
   :root[data-preset="neon"] .ck-tile .ck-num, :root[data-preset="esportivo"] .ck-tile .ck-num { font-size: 1.5rem; }
 }
-@media (prefers-reduced-motion: reduce) { .cockpit::before { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .cockpit::before, .cockpit::after { animation: none !important; } }

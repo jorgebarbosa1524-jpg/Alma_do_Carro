@@ -56,7 +56,8 @@ export class Assistant extends Emitter {
     this.messages = [];
     this.transient = null; // listening | thinking | speaking
     this.mood = 'normal'; // normal | attention | alert
-    this.emotion = 'neutro'; // neutro | alegre | triste | bravo (aparece no rosto)
+    this.emotion = 'neutro'; // uma de EMOTIONS (aparece no rosto do mascote)
+    this._lastAutoSpeech = 0;
     this.busy = false;
     this.awake = false; // motor ligado e com dados: a alma desperta
     this.brainOff = false;
@@ -95,8 +96,12 @@ export class Assistant extends Emitter {
   }
 
   /** Sentimento passageiro do carro (rosto do assistente). Volta ao neutro sozinho. */
+  /**
+   * Emoção temporária do mascote (volta sozinha ao neutro). Só aceita os estados de EMOTIONS:
+   * nada que venha da IA vira comando, só expressão no rosto.
+   */
   feel(emotion, ms = 9000) {
-    const e = ['alegre', 'triste', 'bravo'].includes(emotion) ? emotion : 'neutro';
+    const e = EMOTIONS.includes(emotion) ? emotion : 'neutro';
     clearTimeout(this._feelT);
     if (this.emotion !== e) { this.emotion = e; this.emit('emotion', e); }
     if (e !== 'neutro') this._feelT = setTimeout(() => { this.emotion = 'neutro'; this.emit('emotion', 'neutro'); }, ms);
@@ -113,12 +118,38 @@ export class Assistant extends Emitter {
     this.emit('state', this.state);
   }
 
-  /** Fala por iniciativa própria (reações automáticas, "pode falar"): aparece na conversa e é falada. */
-  say(text, { auto = true } = {}) {
+  /**
+   * Fala por iniciativa própria (reações automáticas, lembretes, resumo do dia).
+   * Sempre aparece na conversa (visual). Se é FALADA depende de "Falas automáticas":
+   *  - normal:    fala tudo (como antes);
+   *  - moderado:  só alertas e avisos importantes, com no mínimo 2 min entre falas automáticas (padrão);
+   *  - alertas:   só alertas do carro;
+   *  - silencio:  não fala nada sozinho (os alertas continuam aparecendo na tela).
+   * kind: 'alert' (bateria, temperatura, combustível, falha nova), 'important' (pausa na viagem longa),
+   *       'summary' (resumo do dia) ou o nome do acontecimento ('start', 'stop', 'warm'...).
+   */
+  say(text, { auto = true, kind = 'event' } = {}) {
     if (!this.enabled || !text) return false;
     this.#push('assistant', text, { local: true, auto, soul: true });
     this.#persist().catch(() => {});
-    this.#speak(text);
+    if (!auto || this.autoSpeechAllowed(kind)) {
+      if (auto) this._lastAutoSpeech = Date.now();
+      this.#speak(text);
+    } else this.#pulse(1200);
+    return true;
+  }
+
+  /** As falas automáticas podem sair agora? (nível escolhido + intervalo mínimo) */
+  autoSpeechAllowed(kind = 'event', now = Date.now()) {
+    const lvl = this.settings.get('assistant.autoSpeech', 'moderado');
+    if (lvl === 'silencio') return false;
+    const isAlert = kind === 'alert' || kind === 'critical';
+    if (lvl === 'alertas') return isAlert;
+    if (lvl === 'moderado') {
+      if (kind === 'critical') return true;
+      if (!isAlert && kind !== 'important' && kind !== 'summary') return false;
+      return now - this._lastAutoSpeech >= 120000 || isAlert && now - this._lastAutoSpeech >= 30000;
+    }
     return true;
   }
 
@@ -184,6 +215,9 @@ export class Assistant extends Emitter {
   }
 
   announceAlert(alert) {
+    // falas automáticas silenciadas: o alerta continua na tela, só não é falado
+    const lvl = this.settings.get('assistant.autoSpeech', 'moderado');
+    if (lvl === 'silencio') return false;
     // com a personalidade da alma ligada, ela mesma comenta temperatura, bateria, combustível e rotação
     if (isSoulTone(this.tone) && this.settings.get('assistant.autoComment', true) && ['coolantTemp', 'batteryVoltage', 'fuelLevel', 'rpm'].includes(alert.paramId)) return false;
     if (!this.shouldAnnounce(alert)) return false;
@@ -376,6 +410,8 @@ export class Assistant extends Emitter {
       if (quick) return quick;
       // Fala em streaming: cada frase completa vai para a fila de voz assim que chega.
       const speaker = claude && this.settings.get('assistant.voiceEnabled', true) ? new SentenceSpeaker(this.voice) : null;
+      // a resposta do Claude começa com a emoção entre colchetes ([[alegre]]): sai do texto falado
+      const tag = new EmotionTag((e) => this.feel(e, 10000));
       if (session) session.speaker = speaker;
       // Se nada chegar em ~2 s, uma frase curta de espera, com a voz do aparelho (sem internet), uma vez só.
       const waitT = setTimeout(() => {
@@ -396,9 +432,18 @@ export class Assistant extends Emitter {
           persona: { name: this.name, personality: this.tone, level: this.settings.get('assistant.level', 'balanced'), driver: this.settings.get('ai.shareDriverName', true) ? this.driver : '' },
         }, {
           signal: session?.ctl.signal,
-          onText: speaker ? (t) => { if (!session?.canceled) { if (!speaker.started) this.#setTransient('speaking'); speaker.push(t); } } : null,
+          onText: (t) => {
+            if (session?.canceled) return;
+            const clean = tag.push(t);
+            if (!clean || !speaker) return;
+            if (!speaker.started) this.#setTransient('speaking');
+            speaker.push(clean);
+          },
         });
-        return { text: res.reply, local: false, provider: res.provider };
+        const { emotion, text } = splitEmotion(res.reply);
+        if (emotion) this.feel(emotion, 10000);
+        else if (tag.emotion) this.feel(tag.emotion, 10000);
+        return { text, local: false, provider: res.provider, emotion: emotion || tag.emotion };
       } catch (err) {
         if (session?.canceled || err?.code === 'CANCELED') return { text: '', local: true, canceled: true };
         // já falou parte da resposta: termina o que chegou, sem emendar resposta local
@@ -506,5 +551,48 @@ export class SentenceSpeaker {
     this.done = true;
     this.buf = '';
     if (this.started) this.voice.cancelSpeech?.();
+  }
+}
+
+/** Emoções que o mascote sabe mostrar. Qualquer outra coisa vira "neutro". */
+export const EMOTIONS = ['neutro', 'alegre', 'triste', 'bravo', 'preocupado', 'surpreso', 'animado', 'sonolento'];
+
+const TAG_RE = /^\s*\[\[\s*([a-z_çãéêíóú-]+)\s*\]\]\s*/i;
+
+/** Separa "[[alegre]] texto" em { emotion: 'alegre', text: 'texto' } (emoção validada). */
+export function splitEmotion(reply = '') {
+  const m = TAG_RE.exec(String(reply));
+  if (!m) return { emotion: null, text: String(reply) };
+  const e = m[1].toLowerCase();
+  return { emotion: EMOTIONS.includes(e) ? e : null, text: String(reply).slice(m[0].length) };
+}
+
+/**
+ * No streaming, segura os primeiros caracteres até saber se a resposta começa com "[[emoção]]".
+ * Devolve o texto limpo para falar; a emoção vai para onEmotion assim que é reconhecida.
+ */
+export class EmotionTag {
+  constructor(onEmotion) {
+    this.onEmotion = onEmotion;
+    this.head = '';
+    this.done = false;
+    this.emotion = null;
+  }
+
+  push(t) {
+    if (this.done) return t;
+    this.head += t;
+    const trimmed = this.head.replace(/^\s+/, '');
+    if (!trimmed) return '';
+    if (!trimmed.startsWith('[')) { this.done = true; return this.head; }
+    const m = TAG_RE.exec(this.head);
+    if (m) {
+      this.done = true;
+      const e = m[1].toLowerCase();
+      if (EMOTIONS.includes(e)) { this.emotion = e; try { this.onEmotion?.(e); } catch { /* ignora */ } }
+      return this.head.slice(m[0].length);
+    }
+    if (this.head.length > 24 || /\]\]/.test(this.head)) { this.done = true; return this.head; }
+    return '';
   }
 }

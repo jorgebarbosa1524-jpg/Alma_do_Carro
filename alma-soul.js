@@ -65,10 +65,15 @@ export const LINES = {
 };
 /** Emoção que cada acontecimento desperta no carro (aparece no rosto do assistente). */
 export const EVENT_EMOTION = {
-  start: 'alegre', warm: 'alegre',
-  stop: 'triste', lowbatt: 'triste', lowfuel: 'triste', idle: 'triste', long: 'triste',
-  cold: 'bravo', hot: 'bravo', highrpm: 'bravo', speeding: 'bravo', brake: 'bravo',
+  start: 'alegre', warm: 'animado',
+  stop: 'sonolento', idle: 'sonolento',
+  lowbatt: 'preocupado', lowfuel: 'preocupado', long: 'preocupado', hot: 'preocupado',
+  cold: 'bravo', highrpm: 'bravo', speeding: 'bravo',
+  brake: 'surpreso',
 };
+
+/** Como cada acontecimento conta para as "Falas automáticas" (veja Assistant.say). */
+export const EVENT_KIND = { hot: 'alert', lowbatt: 'alert', lowfuel: 'alert', long: 'important' };
 
 /** Frases com sentimento para quando o motorista conversa com o carro. {d} = nome do motorista. */
 export const FEEL_LINES = {
@@ -228,8 +233,9 @@ export class SoulEvents {
     this.gap = now;
     const T = liveValues(this.engine);
     const text = fmtLine(pick(key, LINES[key][tone]), { name: this.getSetting('assistant.name', 'Bolt'), driver: this.getSetting('driver.name', '') || 'amigo', T });
-    this.say(text);
+    // a emoção aparece sempre (é só visual); a fala depende do nível de falas automáticas
     if (EVENT_EMOTION[key]) this.onEmotion?.(EVENT_EMOTION[key]);
+    this.say(text, EVENT_KIND[key] || key);
   }
 
   step(dt) {

@@ -5,6 +5,8 @@
  * As animações vivem em styles.css (seletor .bolt-mascot[data-state]).
  */
 
+import { attachCarLife } from './car-life.js';
+
 export const MASCOT_STATES = ['sleeping', 'normal', 'listening', 'thinking', 'speaking', 'attention', 'alert'];
 
 export const MASCOT_LABELS = {
@@ -45,9 +47,11 @@ export function mascotSvgString() {
 let avatar = { style: 'robo', file: null, face: null };
 let emotion = 'neutro';
 
-/** Emoção mostrada em todos os mascotes: neutro | alegre | triste | bravo. */
+const EMOTIONS = ['neutro', 'alegre', 'triste', 'bravo', 'preocupado', 'surpreso', 'animado', 'sonolento'];
+
+/** Emoção mostrada em todos os mascotes (uma de EMOTIONS; o resto vira neutro). */
 export function setMascotEmotion(e) {
-  emotion = ['alegre', 'triste', 'bravo'].includes(e) ? e : 'neutro';
+  emotion = EMOTIONS.includes(e) ? e : 'neutro';
   for (const w of [...live]) {
     if (w._seen && !w.isConnected) { live.delete(w); continue; }
     w.dataset.emotion = emotion;
@@ -79,6 +83,8 @@ function renderFace(wrap) {
   if (wrap.isConnected) wrap._seen = true;
   const car = useCar(wrap);
   wrap.classList.toggle('is-car', car);
+  wrap._life?.destroy();
+  wrap._life = null;
   wrap.replaceChildren();
   if (car) {
     const body = document.createElement('span');
@@ -103,6 +109,8 @@ function renderFace(wrap) {
     mouth.appendChild(document.createElement('b'));
     body.appendChild(mouth);
     wrap.appendChild(body);
+    // rosto grande (tela do Bolt): as rodas da foto giram com a velocidade real (os faróis já são os olhos)
+    if (Number(wrap.dataset.size) >= 80) wrap._life = attachCarLife(body, avatar.file, { lights: false });
     return;
   }
   const NS = 'http://www.w3.org/2000/svg';

@@ -156,7 +156,22 @@ export function mountDashboard(root, ctx) {
   const wxTemp = h('span', { class: 'ck-wx', hidden: true });
   const clock = h('div', { class: 'ck-clock', 'aria-hidden': 'true' }, clockT, clockD, clockL);
   const simTag = h('span', { class: 'ck-simtag', hidden: true }, 'SIMULAÇÃO');
-  const header = h('header', { class: 'ck-header' }, menuBtn, logo, vWrap, h('span', { class: 'ck-sp' }), simTag, connChip, netChip, bell, standbyHead, gear, wxTemp, clock);
+  // Silenciar o Bolt: um toque liga/desliga as falas automáticas (alertas continuam na tela)
+  const quietBtn = h('button', { type: 'button', class: 'ck-ibtn ck-quiet', on: { click: () => {
+    const cur = settings.get('assistant.autoSpeech', 'moderado');
+    if (cur === 'silencio') { settings.set('assistant.autoSpeech', settings.get('assistant.autoSpeechBefore', 'moderado') || 'moderado'); toast('Falas automáticas ligadas.', 'info'); }
+    else { settings.set('assistant.autoSpeechBefore', cur); settings.set('assistant.autoSpeech', 'silencio'); ctx.voice?.cancelSpeech?.(); toast('Bolt silenciado: ele não fala sozinho. Os alertas continuam na tela.', 'info'); }
+    paintQuiet();
+  } } });
+  const paintQuiet = () => {
+    const off = settings.get('assistant.autoSpeech', 'moderado') === 'silencio';
+    quietBtn.replaceChildren(ic('volume', 22));
+    quietBtn.classList.toggle('is-off', off);
+    quietBtn.setAttribute('aria-label', off ? 'Bolt silenciado: tocar para ligar as falas' : 'Silenciar as falas automáticas do Bolt');
+    quietBtn.setAttribute('aria-pressed', String(off));
+  };
+  paintQuiet();
+  const header = h('header', { class: 'ck-header' }, menuBtn, logo, vWrap, h('span', { class: 'ck-sp' }), simTag, connChip, netChip, quietBtn, bell, standbyHead, gear, wxTemp, clock);
 
   /* ---------- indicadores ---------- */
   const tiles = {};
@@ -486,6 +501,7 @@ export function mountDashboard(root, ctx) {
     if (p.startsWith('assistant.enabled') || p.startsWith('driver.')) renderStatus();
     else if (p.startsWith('cockpit.colors')) refreshStage();
     else if (p === 'layout' || p.startsWith('layout.panel')) applyPanel();
+    else if (p === 'assistant' || p === 'assistant.autoSpeech') paintQuiet();
     else schedule();
   }));
   let mediaN = 0;

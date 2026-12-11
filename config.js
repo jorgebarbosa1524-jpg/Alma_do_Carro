@@ -80,6 +80,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     avatar: 'carro',
     autoComment: true,
     announceAlerts: true,
+    // falas automáticas: normal | moderado | alertas | silencio (moderado = só o que importa)
+    autoSpeech: 'moderado',
   },
   standby: { autoMinutes: 3 },
   ai: {
@@ -107,7 +109,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   maintenance: { warnKm: 1000, warnDays: 30 },
   trips: { autoRecord: true, gps: false, minSpeedStart: 3, stopAfterSeconds: 120 },
   safety: { motionLock: true, lockSpeedKmh: 8 },
-  display: { consumptionUnit: 'kml', speedMax: SPEED_DISPLAY_MAX },
+  // headlights: faróis do desenho (VISUAL, o OBD2 não informa o farol): motor | sempre | nunca
+  display: { consumptionUnit: 'kml', speedMax: SPEED_DISPLAY_MAX, headlights: 'motor' },
 });
 
 export const ACCENTS = Object.freeze({

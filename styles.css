@@ -449,17 +449,41 @@ select.input { appearance: none; padding-right: 30px; background-image: linear-g
 .bolt-mascot[data-emotion="bravo"] svg { animation: cm-shake .45s ease-in-out 3; }
 .bolt-mascot[data-emotion="alegre"] svg { animation: cm-hop .9s ease-in-out 2; }
 
-.bolt-mascot.is-car[data-emotion="alegre"] .cm-body { animation: cm-hop .9s ease-in-out infinite; }
+.bolt-mascot.is-car[data-emotion="alegre"] .cm-body { animation: cm-hop .9s ease-in-out 2; }
 .bolt-mascot.is-car[data-emotion="alegre"] .cm-eye { opacity: 1; animation: m-breathe 1.6s ease-in-out infinite; transform: scale(1.7, .95); }
 .bolt-mascot.is-car[data-emotion="alegre"] .cm-mouth b { opacity: .95; transform: scale(1.3, .62); }
 .bolt-mascot.is-car[data-emotion="triste"] .cm-body { animation: none; transform: translateY(2.5%) rotate(1.8deg); }
 .bolt-mascot.is-car[data-emotion="triste"] .cm-img { opacity: .7; }
 .bolt-mascot.is-car[data-emotion="triste"] .cm-eye { opacity: .5; animation: none; transform: translateY(18%) scale(1.35, .6); }
 .bolt-mascot.is-car[data-emotion="triste"] .cm-mouth b { opacity: .35; transform: scale(.6, .12); animation: none; }
-.bolt-mascot.is-car[data-emotion="bravo"] .cm-body { animation: cm-shake .32s ease-in-out infinite; }
+.bolt-mascot.is-car[data-emotion="bravo"] .cm-body { animation: cm-shake .32s ease-in-out 3; }
 
 .bolt-mascot.is-car[data-emotion="bravo"] .cm-eye { opacity: 1; animation: m-talk .25s ease-in-out infinite alternate; transform: scale(1.75, .55); }
 .bolt-mascot.is-car[data-emotion="bravo"] .cm-mouth b { opacity: .9; transform: scale(1.15, .28); }
+/* novas emoções: preocupado, surpreso, animado, sonolento (curtas e discretas: nada que distraia na estrada) */
+.bolt-mascot[data-emotion="preocupado"] { --mc-eye: var(--warn); }
+.bolt-mascot[data-emotion="preocupado"] .m-eye-l { transform: translateY(8%) rotate(-12deg) scaleY(.8); }
+.bolt-mascot[data-emotion="preocupado"] .m-eye-r { transform: translateY(8%) rotate(12deg) scaleY(.8); }
+.bolt-mascot[data-emotion="surpreso"] .m-eye { transform: scale(1.18, 1.25); opacity: 1; }
+.bolt-mascot[data-emotion="surpreso"] svg { animation: cm-pop .5s ease-out 1; }
+.bolt-mascot[data-emotion="animado"] .m-eye { transform: translateY(-8%) scaleY(.55); opacity: 1; }
+.bolt-mascot[data-emotion="animado"] svg { animation: cm-hop .6s ease-in-out 3; }
+.bolt-mascot[data-emotion="sonolento"] .m-eye { transform: translateY(22%) scaleY(.22); opacity: .5; }
+
+.bolt-mascot.is-car[data-emotion="preocupado"] { --mc-eye: var(--warn); }
+.bolt-mascot.is-car[data-emotion="preocupado"] .cm-body { animation: none; transform: translateY(1%) rotate(1deg); }
+.bolt-mascot.is-car[data-emotion="preocupado"] .cm-eye { opacity: .95; animation: cm-blink 3s infinite; transform: translateY(8%) scale(1.45, .8); }
+.bolt-mascot.is-car[data-emotion="preocupado"] .cm-mouth b { opacity: .5; transform: scale(.75, .16); }
+.bolt-mascot.is-car[data-emotion="surpreso"] .cm-body { animation: cm-pop .5s ease-out 1; }
+.bolt-mascot.is-car[data-emotion="surpreso"] .cm-eye { opacity: 1; animation: none; transform: scale(2.05); }
+.bolt-mascot.is-car[data-emotion="surpreso"] .cm-mouth b { opacity: .95; transform: scale(.7, .85); }
+.bolt-mascot.is-car[data-emotion="animado"] .cm-body { animation: cm-hop .6s ease-in-out 3; }
+.bolt-mascot.is-car[data-emotion="animado"] .cm-eye { opacity: 1; animation: cm-glow .5s ease-in-out 4 alternate; transform: scale(1.8, 1.05); }
+.bolt-mascot.is-car[data-emotion="animado"] .cm-mouth b { opacity: 1; transform: scale(1.4, .7); }
+.bolt-mascot.is-car[data-emotion="sonolento"] .cm-body { animation: none; transform: translateY(1.5%); }
+.bolt-mascot.is-car[data-emotion="sonolento"] .cm-eye { opacity: .35; animation: m-breathe 4.5s ease-in-out infinite; transform: translateY(20%) scale(1.4, .28); }
+.bolt-mascot.is-car[data-emotion="sonolento"] .cm-mouth b { opacity: .15; transform: scale(.5, .1); }
+@keyframes cm-pop { 0% { transform: scale(1); } 35% { transform: scale(1.04) translateY(-2%); } 100% { transform: scale(1); } }
 /* falando com emoção: a boca continua mexendo */
 .bolt-mascot.is-car[data-state="speaking"][data-emotion] .cm-mouth b { opacity: 1; animation: cm-talk .62s linear infinite; }
 @keyframes cm-hop { 0%, 100% { transform: translateY(0); } 30% { transform: translateY(-4%) rotate(-1deg); } 55% { transform: translateY(0); } 70% { transform: translateY(-1.5%); } }
@@ -613,3 +637,17 @@ select.input { appearance: none; padding-right: 30px; background-image: linear-g
 .rep-cmprow strong { font-size: 20px; }
 .mp-pill-title { font-size: 15px; }
 .mp-title { font-size: 19px; }
+
+/* vida do carro (car-life.js): rodas girando na própria foto e brilho visual dos faróis */
+.cl-host { position: relative; }
+.cl-layer { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.cl-wheel { position: absolute; overflow: hidden; }
+.cl-spin { position: absolute; inset: 0; transform-origin: 50% 50%; will-change: transform; }
+.cl-tex { position: absolute; background-size: 100% 100%; background-repeat: no-repeat; }
+.cl-blur { position: absolute; inset: 0; background: radial-gradient(closest-side, rgba(16, 16, 20, 0) 0 22%, rgba(16, 16, 20, .55) 45%, rgba(16, 16, 20, .72) 80%, transparent 88%); pointer-events: none; }
+.cl-caliper { position: absolute; inset: 0; background-size: 100% 100%; background-repeat: no-repeat; }
+.cl-light { position: absolute; border-radius: 50%; opacity: 0; transform: scale(1.4); background: radial-gradient(circle, #fff 0 14%, rgba(220, 240, 255, .85) 28%, rgba(150, 210, 255, .35) 50%, transparent 72%); transition: opacity .6s ease; mix-blend-mode: screen; }
+.cl-host.cl-lights .cl-light { opacity: .9; }
+.bolt-mascot.is-car[data-state="sleeping"] .cl-layer { opacity: .55; }
+.bolt-mascot.is-car[data-emotion="triste"] .cl-layer { opacity: .7; }
+@media (prefers-reduced-motion: reduce) { .cl-blur { display: none; } }

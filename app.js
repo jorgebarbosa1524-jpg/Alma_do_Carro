@@ -24,6 +24,7 @@ import { Assistant } from './assistant.js';
 import { NAV_ITEMS } from './icons.js';
 import { h, ic, iconButton, badge, modal, toast, clear, quitButton } from './ui.js';
 import { createMascot, setMascotAvatar, setMascotEmotion } from './mascot.js';
+import { configureCarLife } from './car-life.js';
 import { runCheck } from './voice-checkup.js';
 import { carFaceFor } from './vehicle-catalog.js';
 import { mountDashboard } from './view-dashboard.js';
@@ -341,7 +342,7 @@ async function boot() {
   trips.on('stopped', async (t) => {
     if (!settings.get('report.speakOnStop', true) || !t || t.distanceKm < 1) return;
     if (!/Fim da jornada|Motor desligado|Fonte de dados encerrada|Dados de velocidade/.test(t.stopReason || '')) return;
-    try { assistant.say(speakDay(await daySummary(dayKey(Date.now())), 'Hoje')); } catch { /* ignora */ }
+    try { assistant.say(speakDay(await daySummary(dayKey(Date.now())), 'Hoje'), { kind: 'summary' }); } catch { /* ignora */ }
   });
   // Limpeza: dias com mais de 90 dias somem (menos os guardados com ★).
   setTimeout(() => { if (settings.get('report.autoClean', true)) trips.cleanup(90, settings.get('report.kept', []) || []).catch(() => {}); }, 20000);
@@ -527,8 +528,23 @@ async function boot() {
   assistant.on('state', (s) => mascot.setState(s));
 
   /* ---------- a alma: reage sozinha ao que acontece com o carro ---------- */
-  const soul = new SoulEvents({ engine, getVehicle, getSetting, say: (t) => assistant.say(t), onAwake: (on) => assistant.setAwake(on), onEmotion: (e) => assistant.feel(e) });
+  const soul = new SoulEvents({ engine, getVehicle, getSetting, say: (t, kind) => assistant.say(t, { kind }), onAwake: (on) => assistant.setAwake(on), onEmotion: (e) => assistant.feel(e) });
   assistant.on('emotion', setMascotEmotion);
+  // Vida do carro na foto: rodas pela velocidade REAL (OBD2; na simulação do Laboratório também),
+  // nunca inventada; sem dado válido, a roda para. Faróis: escolha visual do motorista.
+  {
+    const valid = (id) => { const r = engine.get?.(id); return r && r.validity === 'valid' ? r.value : null; };
+    configureCarLife({
+      getSpeed: () => (engine.source === 'obd' || engine.source === 'simulation' ? valid('speed') : null),
+      getLights: () => {
+        const mode = settings.get('display.headlights', 'motor');
+        if (mode === 'sempre') return true;
+        if (mode === 'nunca') return false;
+        const rpm = engine.source === 'obd' || engine.source === 'simulation' ? valid('rpm') : null;
+        return rpm != null && rpm > 300;
+      },
+    });
+  }
   // Checagens por voz pelo OBD2 (voice-checkup.js).
   assistant.checkup = (id, { tone, driver }) => runCheck(id, {
     ds, obd, diag, engine, getVehicle, tone, driver,
@@ -696,7 +712,7 @@ async function boot() {
           const claudeOn = !!ai.claudeKey && connectivity.online;
           const msg = `Apareceu ${fresh.length > 1 ? 'código de falha novo' : 'um código de falha'}: ${list}.${r.milOn ? ' A luz de injeção está acesa.' : ''} ${claudeOn ? 'Quer que eu explique o que é e o que fazer?' : 'Veja em Diagnóstico.'}`;
           toast(`Falha detectada: ${fresh.map((e) => e.code).join(', ')}`, 'warn', 8000);
-          assistant.say(msg);
+          assistant.say(msg, { kind: 'alert' });
           clearPending = { at: Date.now(), codes: [...now] };
         }
       } catch { lastScan = Date.now(); } finally { busyScan = false; }

@@ -65,6 +65,8 @@ export function mountSettings(root, ctx) {
         h('p', { class: 'muted' }, 'Os alertas locais funcionam sem internet e sem o assistente. Limites de temperatura e rotação são definidos por veículo na Garagem.'),
         row('Alertas sonoros', null, toggle(s.get('alerts.sound'), set('alerts.sound'))),
         row('Anunciar alertas por voz', 'Depende do nível de comunicação do assistente.', toggle(s.get('assistant.announceAlerts'), set('assistant.announceAlerts'))),
+        row('Falas automáticas', 'Moderado: o Bolt só fala sozinho o que importa (alertas, pausa na viagem longa), com intervalo entre as falas. Silêncio: não fala nada sozinho; alertas continuam na tela. Também no botão do alto-falante no painel.', segmented([['normal', 'Normal'], ['moderado', 'Moderado'], ['alertas', 'Só alertas'], ['silencio', 'Silêncio']], s.get('assistant.autoSpeech') || 'moderado', set('assistant.autoSpeech'))),
+        row('Faróis do carro no painel', 'Efeito VISUAL no desenho do carro. O OBD2 não informa se o farol está aceso; "Com o motor" acende quando o motor está ligado.', segmented([['motor', 'Com o motor'], ['sempre', 'Sempre'], ['nunca', 'Nunca']], s.get('display.headlights') || 'motor', set('display.headlights'))),
         row('Aviso de combustível baixo (%)', null, num('alerts.lowFuelPct', { min: 5, max: 50, step: 1 }))),
 
       card('Manutenção', { iconName: 'maintenance' },

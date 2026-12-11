@@ -109,8 +109,57 @@ export class VoiceService extends Emitter {
   }
   #resume() {
     if (!this.paused) return;
+    // Enquanto o Bolt ainda está respondendo (pensando, ou com frases por vir), o microfone fica fechado:
+    // senão ele ouve a própria voz entre uma frase e outra e responde a si mesmo.
+    if (this._hold || this.busySpeaking) return;
     this.paused = false;
-    if (this.continuous && this.wantListening && !this.listening) setTimeout(() => { if (this.wantListening && !this.listening && !this.paused) this.#begin(); }, 300);
+    // espera o fim do som no alto-falante (a fala "termina" antes do áudio sair todo, ainda mais no celular)
+    if (this.continuous && this.wantListening && !this.listening) setTimeout(() => { if (this.wantListening && !this.listening && !this.paused && !this._hold) this.#begin(); }, 900);
+  }
+
+  /**
+   * O assistente segura o microfone do início da pergunta até a última frase da resposta.
+   * hold(true) fecha já; hold(false) libera quando a fala terminar (com folga para o eco).
+   */
+  hold(on) {
+    if (on) {
+      this._hold = true;
+      this.#pause();
+      return;
+    }
+    this._hold = false;
+    clearTimeout(this._holdT);
+    const tryResume = () => {
+      if (this._hold) return;
+      if (this.busySpeaking) { this._holdT = setTimeout(tryResume, 300); return; }
+      this.#resume();
+    };
+    this._holdT = setTimeout(tryResume, 300);
+  }
+
+  /** Guarda o que o Bolt falou nos últimos segundos, para reconhecer o próprio eco. */
+  #remember(text) {
+    const now = Date.now();
+    this._said = (this._said || []).filter((x) => now - x.at < 20000);
+    this._said.push({ at: now, words: wordsOf(text) });
+  }
+
+  /** O que o microfone ouviu é a própria voz do Bolt (eco do alto-falante)? */
+  isEcho(text) {
+    const w = wordsOf(text);
+    if (!w.length) return false;
+    const now = Date.now();
+    const recent = (this._said || []).filter((x) => now - x.at < 20000);
+    if (!recent.length) return false;
+    const pool = new Set(recent.flatMap((x) => x.words));
+    const hit = w.filter((x) => pool.has(x)).length;
+    // quase tudo o que "ouviu" acabou de ser dito pelo Bolt
+    return w.length <= 2 ? hit === w.length && now - recent[recent.length - 1].at < 6000 : hit / w.length >= 0.6;
+  }
+
+  #emitResult(r) {
+    if (r?.final && this.isEcho(r.text)) { this.emit('echo', r.text); return; }
+    this.emit('result', r);
   }
 
   /** Escolhe a melhor voz em português: a do nome salvo, senão pt-BR local (funciona sem internet), senão qualquer pt. */
@@ -139,6 +188,7 @@ export class VoiceService extends Emitter {
     if (!this.getSetting('assistant.voiceEnabled', true)) return false;
     if (!this.speaking && !this._q?.length) return this.speak(t, { interrupt: false, noExt });
     (this._q ||= []).push({ t, noExt });
+    this.#remember(t);
     // voz do Gemini: já pede o áudio desta frase enquanto a anterior toca
     if (!noExt) { try { this.extSpeaker?.prefetch?.(t); } catch { /* ignora */ } }
     return true;
@@ -156,6 +206,7 @@ export class VoiceService extends Emitter {
 
   speak(text, { interrupt = true, plain = false, noExt = false, keepQueue = false } = {}) {
     if (!this.getSetting('assistant.voiceEnabled', true)) return false;
+    this.#remember(text);
     // fala nova "por cima" descarta o que estava na fila; fala da própria fila não
     if (interrupt && !keepQueue) this._q = [];
     // Voz do Gemini (quando ligada, com internet): se falhar ou demorar, cai na voz do aparelho.
@@ -312,6 +363,8 @@ export class VoiceService extends Emitter {
   }
 
   #emitWake(transcript) {
+    // o próprio Bolt falando "Bolt" no alto-falante não conta como chamado
+    if (this.busySpeaking || this.isEcho(transcript)) return;
     const now = Date.now();
     if (now - this.lastWakeAt < 1500) return;
     this.lastWakeAt = now;
@@ -350,7 +403,7 @@ export class VoiceService extends Emitter {
           const c = extractAfterWake(t0, wake);
           const said = c === null ? t0 : c;
           if (isBareWake(said)) { this.#emitWake(t0); continue; }
-          this.emit('result', { text: said, final: true, viaWake: true });
+          this.#emitResult({ text: said, final: true, viaWake: true });
           continue;
         }
         if (this.continuous) {
@@ -374,7 +427,7 @@ export class VoiceService extends Emitter {
           if (Date.now() < this.armedUntil && String(text).trim()) {
             this.armedUntil = 0;
             this.earlyWake = false;
-            this.emit('result', { text: String(text).trim(), final: true, viaWake: true });
+            this.#emitResult({ text: String(text).trim(), final: true, viaWake: true });
             continue;
           }
           const cmd = extractAfterWake(text, wake);
@@ -385,10 +438,11 @@ export class VoiceService extends Emitter {
             continue;
           }
           this.earlyWake = false;
+          if (this.isEcho(text)) { this.emit('echo', text); continue; }
           this.emit('wake', { command: cmd, transcript: text });
-          this.emit('result', { text: cmd, final: true, viaWake: true });
+          this.#emitResult({ text: cmd, final: true, viaWake: true });
         } else {
-          this.emit('result', { text, final: res.isFinal });
+          this.#emitResult({ text, final: res.isFinal });
           if (res.isFinal) this.wantListening = false;
         }
       }
@@ -443,4 +497,10 @@ export class VoiceService extends Emitter {
       /* ignora */
     }
   }
+}
+
+/** Palavras "de conteúdo" de uma frase (sem acento, minúsculas, sem palavras curtas). */
+function wordsOf(text) {
+  return String(text || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((w) => w.length > 2);
 }

@@ -232,6 +232,7 @@ export class Assistant extends Emitter {
     // Interrupção explícita ("Bolt, para", "chega", "cancela"): para de falar e larga a pergunta em andamento.
     if (STOP_RE.test(q)) {
       this.#cancelSession('stop');
+      this.voice.hold?.(false);
       this.voice.cancelSpeech?.();
       this.busy = false;
       this.#setTransient(null);
@@ -326,6 +327,8 @@ export class Assistant extends Emitter {
     // Sessão própria desta pergunta: uma pergunta nova e legítima substitui a anterior, e a resposta
     // antiga nunca aparece depois da mais nova.
     const session = this.#newSession();
+    // microfone fechado do começo da resposta até a última frase (sem ouvir a própria voz)
+    this.voice.hold?.(true);
     this.busy = true;
     this.#setTransient('thinking');
     const ctx = this.getContext();
@@ -334,6 +337,8 @@ export class Assistant extends Emitter {
       reply = await this.#answer(q, ctx, session);
     } finally {
       if (this._session === session) { this.busy = false; this._session = null; }
+      // deu erro antes de responder: não deixa o microfone preso
+      if (!reply && !session.canceled) this.voice.hold?.(false);
     }
     if (session.canceled) return null;
     this.#push('assistant', reply.text, { local: !!reply.local, provider: reply.provider });
@@ -341,6 +346,8 @@ export class Assistant extends Emitter {
     await this.#persist();
     if (session.speaker?.started) session.speaker.finish();
     else this.#speak(reply.text.replace(/\(IA indisponível[^)]*\)/, ''));
+    // libera o microfone só depois da última frase (voice.hold espera a fala acabar)
+    this.voice.hold?.(false);
     return reply;
   }
 
@@ -354,6 +361,7 @@ export class Assistant extends Emitter {
   #cancelSession(why) {
     const s = this._session;
     if (!s) return;
+    if (why === 'stop') this.voice.hold?.(false);
     s.canceled = true;
     try { s.ctl.abort(); } catch { /* ignora */ }
     s.speaker?.cancel();

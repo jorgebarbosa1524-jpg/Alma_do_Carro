@@ -21,3 +21,17 @@ st['assistant.autoSpeech']='silencio'; a._lastAutoSpeech=0; a.say('Bateria baixa
 st['assistant.autoSpeech']='normal'; a.say('Motor quente já',{kind:'warm'}); assert.equal(voice.said.length,2);
 a.feel('surpreso',50); assert.equal(a.emotion,'surpreso'); a.feel('comando_x'); assert.equal(a.emotion,'neutro');
 console.log('emoções e falas automáticas: ok ('+EMOTIONS.length+' emoções)');
+
+/* eco: o Bolt não pode responder à própria voz */
+import { VoiceService as VoiceController } from './voice.js';
+{
+  const env = { speechSynthesis: { speak() {}, cancel() {}, getVoices: () => [], speaking: false }, SpeechSynthesisUtterance: function (t) { this.text = t; } };
+  let v;
+  try { v = new VoiceController({ getSetting: (p, d) => d, env }); } catch (e) { v = null; }
+  if (v) {
+    v.speak('A temperatura do motor está em noventa graus e a bateria em catorze volts.');
+    assert.equal(v.isEcho('temperatura do motor está em noventa graus'), true, 'eco reconhecido');
+    assert.equal(v.isEcho('Bolt, qual o caminho para casa?'), false, 'pergunta nova não é eco');
+    console.log('filtro de eco: ok');
+  } else console.log('filtro de eco: VoiceController não instanciável no node (pulado)');
+}

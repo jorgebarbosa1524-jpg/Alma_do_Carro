@@ -27,29 +27,16 @@ export function createVehicleStage({ onPickColor = () => {}, onPhoto = null } = 
   room.append(el('i', 'sr-wall'), el('i', 'sr-floor'), el('i', 'sr-ceiling'), el('i', 'sr-strip sr-strip-l'), el('i', 'sr-strip sr-strip-r'), el('i', 'sr-glow'), el('i', 'sr-plate'));
 
   const car = el('div', 'stage-car');
-  // camada que cobre exatamente a área desenhada da foto (object-fit: contain, apoiada embaixo)
+  // camada da "vida" do carro (rodas, faróis): car-life.js encaixa na área desenhada da foto
   const lifeHost = el('div', 'stage-life');
   let life = null;
   let lifeFile = null;
-  const placeLife = () => {
-    const W = car.clientWidth;
-    const H = car.clientHeight;
-    if (!W || !H) return;
-    const w = Math.min(W, H * 1.5);
-    const hh = w / 1.5;
-    Object.assign(lifeHost.style, { left: `${(W - w) / 2}px`, top: `${H - hh}px`, width: `${w}px`, height: `${hh}px` });
-  };
-  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(placeLife) : null;
-  ro?.observe(car);
   const setLife = (file) => {
     if (lifeFile === file) return;
     life?.destroy();
     life = null;
     lifeFile = file;
-    if (file && hasCarLife(file) && !root.classList.contains('is-photo')) {
-      placeLife();
-      life = attachCarLife(lifeHost, file);
-    }
+    if (file && hasCarLife(file) && !root.classList.contains('is-photo')) life = attachCarLife(lifeHost, file, { anchor: 'bottom' });
   };
   const layers = [el('img', 'stage-img'), el('img', 'stage-img')];
   for (const img of layers) {
@@ -172,7 +159,6 @@ export function createVehicleStage({ onPickColor = () => {}, onPhoto = null } = 
       destroyed = true;
       token++;
       setLife(null);
-      ro?.disconnect();
     },
   };
 }

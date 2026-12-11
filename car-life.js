@@ -12,9 +12,10 @@
  * roda está girando, parado com a página escondida, e nada disso passa pela IA.
  */
 
-/** Geometria por foto do catálogo, em % da largura/altura da imagem. Só o Jeep, por enquanto. */
+/** Geometria por foto do catálogo, em % da largura/altura da imagem. ratio = largura/altura da foto. */
 export const CAR_LIFE = {
   'renegade_prata.webp': {
+    ratio: 1.5,
     wheels: [
       // dianteira esquerda (aro): centro, semi-eixos e inclinação da elipse
       // tex: recorte da roda sem a pinça (renegade_roda_dianteira.webp = pixels 428,440 → 603,663 da foto)
@@ -27,9 +28,40 @@ export const CAR_LIFE = {
       { x: 91.5, y: 48.1, w: 3.2, h: 9.0 },
     ],
   },
+  'ecosport2006_prata.webp': {
+    ratio: 1.6,
+    wheels: [
+      { cx: 53.08, cy: 75.73, rx: 4.75, ry: 9.47, tilt: 4 },
+      { cx: 11.58, cy: 67.73, rx: 3.0, ry: 7.73, tilt: 8 },
+    ],
+    lights: [
+      { x: 67.5, y: 52.7, w: 7.8, h: 7.6 },
+      { x: 92.9, y: 52.0, w: 2.6, h: 7.0 },
+    ],
+  },
+  'civic2010_champanhe.webp': {
+    ratio: 1.5,
+    wheels: [
+      { cx: 48.33, cy: 67.13, rx: 5.5, ry: 10.75, tilt: 3 },
+      { cx: 8.67, cy: 59.13, rx: 3.83, ry: 9.75, tilt: 8 },
+    ],
+    lights: [
+      { x: 68.5, y: 53.5, w: 4.8, h: 6.0 },
+      { x: 93.2, y: 52.5, w: 2.6, h: 5.6 },
+    ],
+  },
+  'saveiro_branco.webp': {
+    ratio: 1.6,
+    wheels: [
+      { cx: 60.5, cy: 72.46, rx: 5.14, ry: 9.83, tilt: 3 },
+      { cx: 13.0, cy: 63.66, rx: 2.86, ry: 8.23, tilt: 6 },
+    ],
+    lights: [
+      { x: 75.0, y: 53.5, w: 9.0, h: 7.0 },
+    ],
+  },
 };
 
-const IMG_RATIO = 1.5; // fotos do catálogo: 1200 × 800
 
 export function hasCarLife(file) {
   return !!CAR_LIFE[baseName(file)];
@@ -112,9 +144,9 @@ function frame(now) {
 
 /**
  * Polígono da elipse inclinada da roda, em % da caixa da roda.
- * Tudo é calculado em "% da largura da foto" (a altura em % é convertida pela proporção 1,5).
+ * Tudo é calculado em "% da largura da foto" (a altura em % é convertida pela proporção da foto).
  */
-function ellipsePolygon(g, halfW, halfH, n = 32) {
+function ellipsePolygon(g, halfW, halfH, IMG_RATIO, n = 32) {
   const t = (g.tilt * Math.PI) / 180;
   const rx = g.rx;
   const ry = g.ry / IMG_RATIO;
@@ -136,12 +168,24 @@ function ellipsePolygon(g, halfW, halfH, n = 32) {
  * Coloca a vida do carro por cima da foto. `host` deve cobrir exatamente a área desenhada da foto.
  * Devolve { destroy() } (ou null se a foto não tiver geometria).
  */
-export function attachCarLife(host, file, { lights = true } = {}) {
+export function attachCarLife(host, file, { lights = true, anchor = 'center' } = {}) {
   const geo = CAR_LIFE[baseName(file)];
   if (!geo || !host) return null;
+  const IMG_RATIO = geo.ratio || 1.5;
   host.classList.add('cl-host');
   const layer = document.createElement('span');
   layer.className = 'cl-layer';
+  // a camada ocupa exatamente onde a foto é desenhada (object-fit: contain), no centro ou apoiada embaixo
+  const fit = () => {
+    const W = host.clientWidth;
+    const H = host.clientHeight;
+    if (!W || !H) return;
+    const w = Math.min(W, H * IMG_RATIO);
+    const h = w / IMG_RATIO;
+    Object.assign(layer.style, { left: `${(W - w) / 2}px`, top: `${anchor === 'bottom' ? H - h : (H - h) / 2}px`, width: `${w}px`, height: `${h}px`, right: 'auto', bottom: 'auto' });
+  };
+  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null;
+  ro?.observe(host);
   layer.setAttribute('aria-hidden', 'true');
   const ctl = { host, layer, wheels: [], target: 0, v: 0, angle: 0, lightsOn: false };
 
@@ -154,7 +198,7 @@ export function attachCarLife(host, file, { lights = true } = {}) {
     const box = document.createElement('span');
     box.className = 'cl-wheel';
     Object.assign(box.style, { left: `${g.cx - halfW}%`, top: `${g.cy - halfH}%`, width: `${halfW * 2}%`, height: `${halfH * 2}%` });
-    box.style.clipPath = ellipsePolygon(g, halfW, halfH);
+    box.style.clipPath = ellipsePolygon(g, halfW, halfH, IMG_RATIO);
     const spin = document.createElement('span');
     spin.className = 'cl-spin';
     // textura: a própria foto (ou o recorte da roda sem a pinça), posicionada para a roda ficar
@@ -200,10 +244,12 @@ export function attachCarLife(host, file, { lights = true } = {}) {
     layer.append(glow);
   }
   host.append(layer);
+  fit();
   live.add(ctl);
   ensurePoll();
   return {
     destroy() {
+      ro?.disconnect();
       live.delete(ctl);
       layer.remove();
       host.classList.remove('cl-host', 'cl-lights');

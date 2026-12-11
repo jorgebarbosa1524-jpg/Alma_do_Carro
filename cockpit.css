@@ -466,7 +466,7 @@
   .v2-dock { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .v2-app-sq { display: none; }
 }
-.stage-life { position: absolute; z-index: 1; pointer-events: none; }
+.stage-life { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
 .stage.is-photo .stage-life { display: none; }
 .ck-quiet.is-off { color: var(--warn); }
 .ck-quiet.is-off svg { opacity: .9; }

@@ -195,6 +195,17 @@ export class Assistant extends Emitter {
   async send(text, { via = 'text' } = {}) {
     const q = String(text || '').trim();
     if (!q || !this.enabled) return null;
+    // Interrupção explícita ("Bolt, para", "chega", "cancela"): para de falar e larga a pergunta em andamento.
+    if (STOP_RE.test(q)) {
+      this.#cancelSession('stop');
+      this.voice.cancelSpeech?.();
+      this.busy = false;
+      this.#setTransient(null);
+      return { text: '', local: true, stopped: true };
+    }
+    // Fala incidental pela voz enquanto ele ainda pensa (uma ou duas palavras soltas, ruído, rádio):
+    // ignora em vez de derrubar a resposta que está chegando.
+    if (via === 'voice' && this._session && wordCount(q) < 3 && !matchCommand(q)) return null;
     this.#push('user', q, { via });
     const cmd = matchCommand(q);
     if (cmd) {
@@ -278,20 +289,50 @@ export class Assistant extends Emitter {
       this.#speak(fr.text);
       return { text: fr.text, local: true };
     }
+    // Sessão própria desta pergunta: uma pergunta nova e legítima substitui a anterior, e a resposta
+    // antiga nunca aparece depois da mais nova.
+    const session = this.#newSession();
     this.busy = true;
     this.#setTransient('thinking');
     const ctx = this.getContext();
     let reply;
     try {
-      reply = await this.#answer(q, ctx);
+      reply = await this.#answer(q, ctx, session);
     } finally {
-      this.busy = false;
+      if (this._session === session) { this.busy = false; this._session = null; }
     }
+    if (session.canceled) return null;
     this.#push('assistant', reply.text, { local: !!reply.local, provider: reply.provider });
     this.#setTransient(null);
     await this.#persist();
-    this.#speak(reply.text.replace(/\(IA indisponível[^)]*\)/, ''));
+    if (session.speaker?.started) session.speaker.finish();
+    else this.#speak(reply.text.replace(/\(IA indisponível[^)]*\)/, ''));
     return reply;
+  }
+
+  #newSession() {
+    this.#cancelSession('replaced');
+    const s = { id: (this._sid = (this._sid || 0) + 1), ctl: new AbortController(), canceled: false, speaker: null };
+    this._session = s;
+    return s;
+  }
+
+  #cancelSession(why) {
+    const s = this._session;
+    if (!s) return;
+    s.canceled = true;
+    try { s.ctl.abort(); } catch { /* ignora */ }
+    s.speaker?.cancel();
+    this._session = null;
+    this.emit('canceled', { id: s.id, why });
+  }
+
+  /** Cancela a pergunta em andamento (botão de parar). */
+  stop() {
+    this.#cancelSession('stop');
+    this.voice.cancelSpeech?.();
+    this.busy = false;
+    this.#setTransient(null);
   }
 
   #soulCtx(ctx) {
@@ -305,7 +346,7 @@ export class Assistant extends Emitter {
   }
 
   /** Ordem: IA do Claude (quando o app roda no Claude) → IA do backend → respostas locais. */
-  async #answer(q, ctx) {
+  async #answer(q, ctx, session = null) {
     const soul = isSoulTone(this.tone);
     const sc = this.#soulCtx(ctx);
     if (soul && !this.brainOff) {
@@ -333,12 +374,19 @@ export class Assistant extends Emitter {
       // Com o Gemini, perguntas do carro que o Bolt já sabe saem na hora, sem esperar a internet.
       const quick = claude ? null : this.#localIfKnown(q, ctx, soul, sc);
       if (quick) return quick;
-      // Se a IA demorar, avisa que está pensando (no carro, silêncio parece travamento).
-      const waitT = setTimeout(() => { if (this.busy) this.#speak(this.tone === 'debochado' ? 'Peraí, deixa eu pensar.' : 'Um instante.'); }, 1800);
+      // Fala em streaming: cada frase completa vai para a fila de voz assim que chega.
+      const speaker = claude && this.settings.get('assistant.voiceEnabled', true) ? new SentenceSpeaker(this.voice) : null;
+      if (session) session.speaker = speaker;
+      // Se nada chegar em ~2 s, uma frase curta de espera, com a voz do aparelho (sem internet), uma vez só.
+      const waitT = setTimeout(() => {
+        if (!this.busy || session?.canceled || speaker?.started || this.voice.busySpeaking) return;
+        this.voice.speak(this.tone === 'debochado' ? 'Peraí, deixa eu pensar.' : 'Um instante.', { interrupt: false, noExt: true });
+      }, 2000);
       try {
-        const history = this.messages.filter((m) => (m.role === 'user' || m.role === 'assistant') && !m.error && !/^\(IA indisponível/.test(m.text || '')).slice(claude ? -14 : -10).map((m) => ({ role: m.role, content: m.text }));
-        // Pergunta nova cancela a anterior que ainda estava esperando (responde só a mais recente).
-        try { this.ai.cancel?.(); } catch { /* ignora */ }
+        const n = claude ? 10 : 10;
+        const history = this.messages.filter((m) => (m.role === 'user' || m.role === 'assistant') && !m.error && !/^\(IA indisponível/.test(m.text || '')).slice(-n)
+          // mensagens antigas encurtadas: menos tokens, a última pergunta vai inteira
+          .map((m, i, arr) => ({ role: m.role, content: i < arr.length - 2 ? String(m.text).slice(0, 500) : m.text }));
         const res = await this.ai.ask({
           messages: history,
           tools: claude ? this.toolbox || [] : undefined,
@@ -346,9 +394,15 @@ export class Assistant extends Emitter {
           extra: claude && this.extraContext ? this.extraContext() : undefined,
           context: buildAiContext({ settings: this.settings, engine: ctx.engine, vehicle: ctx.vehicle, alerts: ctx.alerts, dtcs: ctx.dtcs, maintenance: ctx.maintenance }),
           persona: { name: this.name, personality: this.tone, level: this.settings.get('assistant.level', 'balanced'), driver: this.settings.get('ai.shareDriverName', true) ? this.driver : '' },
+        }, {
+          signal: session?.ctl.signal,
+          onText: speaker ? (t) => { if (!session?.canceled) { if (!speaker.started) this.#setTransient('speaking'); speaker.push(t); } } : null,
         });
         return { text: res.reply, local: false, provider: res.provider };
       } catch (err) {
+        if (session?.canceled || err?.code === 'CANCELED') return { text: '', local: true, canceled: true };
+        // já falou parte da resposta: termina o que chegou, sem emendar resposta local
+        if (speaker?.started) return { text: `${speaker.text.trim()}…`, local: false, provider: 'Claude' };
         const local = this.#local(q, ctx, soul, sc);
         return { ...local, text: `${local.text}\n\n(IA indisponível: ${err.message} Resposta local.)`, fallbackReason: err.code };
       } finally {
@@ -391,5 +445,66 @@ export class Assistant extends Emitter {
       internet: this.connectivity.online,
       simulated: ctx.simulated,
     };
+  }
+}
+
+/** "Bolt, para", "chega", "cancela", "silêncio", "fica quieto"... */
+const STOP_RE = /^(?:(?:ei|oi|ô|o)\s+)?(?:bolt[,!.]?\s+)?(?:para|pare|parar|chega|cancela|cancelar|cancele|sil[eê]ncio|fica quieto|fique quieto|cala a boca|cala boca|esquece|deixa pra l[aá]|stop)[.!]*$/i;
+
+function wordCount(t) {
+  return String(t).trim().split(/\s+/).filter(Boolean).length;
+}
+
+/**
+ * Junta os pedaços de texto do streaming em frases e manda cada frase para a fila de voz.
+ * A primeira frase sai assim que termina (ou com ~90 letras numa vírgula), para a voz começar cedo.
+ */
+export class SentenceSpeaker {
+  constructor(voice) {
+    this.voice = voice;
+    this.buf = '';
+    this.text = '';
+    this.started = false;
+    this.done = false;
+    this.count = 0;
+  }
+
+  push(t) {
+    if (this.done) return;
+    this.text += t;
+    this.buf += t;
+    for (;;) {
+      const m = /[.!?…]+["')]*\s+/.exec(this.buf) || (this.count === 0 && this.buf.length > 90 ? /[,;:]\s+/.exec(this.buf.slice(60)) : null);
+      if (!m) break;
+      const end = m.index + m[0].length + (m.input === this.buf ? 0 : 60);
+      const sentence = this.buf.slice(0, end).trim();
+      this.buf = this.buf.slice(end);
+      this.#say(sentence);
+    }
+    if (this.buf.length > 260) { this.#say(this.buf.trim()); this.buf = ''; }
+  }
+
+  #say(t) {
+    const clean = t.replace(/[*_#`]/g, '').trim();
+    if (!clean) return;
+    this.count++;
+    if (!this.started) {
+      this.started = true;
+      // a primeira frase não corta o "um instante" que talvez esteja tocando: entra logo depois
+      this.voice.enqueue(clean);
+    } else this.voice.enqueue(clean);
+  }
+
+  finish() {
+    if (this.done) return;
+    this.done = true;
+    if (this.buf.trim()) this.#say(this.buf.trim());
+    this.buf = '';
+  }
+
+  cancel() {
+    this.done = true;
+    this.buf = '';
+    if (this.started) this.voice.cancelSpeech?.();
   }
 }

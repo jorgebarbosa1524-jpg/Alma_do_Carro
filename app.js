@@ -171,6 +171,8 @@ async function boot() {
   // Se demorar mais de alguns segundos ou falhar, fala na hora com a voz do aparelho.
   {
     const cache = new Map();
+    const pending = new Map();
+    const withLimit = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error('timeout'), { code: 'TIMEOUT' })), ms))]);
     let ctlNow = null;
     let webSrc = null;
     const playWeb = (b64, rate) => new Promise((res, rej) => {
@@ -200,6 +202,8 @@ async function boot() {
         return a;
       } catch (e) {
         if (signal?.aborted) throw e;
+        // estourar o prazo curto da 1ª frase não é defeito da voz: só não descansa por isso
+        if (e?.code === 'TIMEOUT' && ms <= 1600) throw e;
         fails++;
         if (e?.code === 'RATE_LIMITED' || fails >= 2) {
           pauseUntil = Date.now() + (e?.code === 'RATE_LIMITED' ? 15 : 3) * 60000;
@@ -229,16 +233,20 @@ async function boot() {
         const parts = splitSpeech(text);
         ctlNow?.abort();
         const ctl = (ctlNow = new AbortController());
-        const get = (t) => {
+        const get = (t, first = false) => {
           const k = `${v}|${t}`;
           const c = cache.get(k);
           if (c) return Promise.resolve(c);
-          return fetchVoice(t, v, t.length <= 80 ? 3500 : 5000, ctl.signal).then((a) => {
+          // frase já pedida antes (pré-carregada enquanto a anterior tocava): aproveita o pedido
+          const p = pending.get(k);
+          if (p) { pending.delete(k); return withLimit(p, first ? 1500 : 5000); }
+          // 1ª frase: no máximo ~1,5 s esperando a voz do Gemini; depois disso fala com a voz do aparelho
+          return fetchVoice(t, v, first ? 1500 : 5000, ctl.signal).then((a) => {
             if (t.length <= 160) { cache.set(k, a); if (cache.size > 60) cache.delete(cache.keys().next().value); }
             return a;
           });
         };
-        const jobs = parts.map((t, i) => (i < 2 ? get(t) : null)); // já pede as duas primeiras
+        const jobs = parts.map((t, i) => (i < 2 ? get(t, i === 0) : null)); // já pede as duas primeiras
         for (let i = 0; i < parts.length; i++) {
           let a;
           try {
@@ -257,6 +265,19 @@ async function boot() {
         }
       },
       prewarm,
+      /** Pede o áudio de uma frase que ainda vai tocar (fila do streaming), sem tocar agora. */
+      prefetch(text) {
+        if (!voice.extSpeaker.enabled()) return;
+        const v = settings.get('assistant.geminiVoiceName', 'Kore') || 'Kore';
+        for (const t of splitSpeech(text)) {
+          const k = `${v}|${t}`;
+          if (cache.has(k) || pending.has(k)) continue;
+          const pr = fetchVoice(t, v, 8000, null).then((a) => { cache.set(k, a); if (cache.size > 60) cache.delete(cache.keys().next().value); return a; });
+          pr.catch(() => pending.delete(k));
+          pending.set(k, pr);
+          if (pending.size > 8) pending.delete(pending.keys().next().value);
+        }
+      },
       stop() {
         ctlNow?.abort();
         try { window.BoltNative?.stopPcm?.(); } catch { /* ignora */ }

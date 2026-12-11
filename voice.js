@@ -129,8 +129,35 @@ export class VoiceService extends Emitter {
    * fora do aceito pelo motor). Aqui: só cancela se houver fala em andamento, guarda a referência,
    * confere se a fala começou e, se não começou ou deu erro, tenta de novo de forma simples.
    */
-  speak(text, { interrupt = true, plain = false, noExt = false } = {}) {
+  /**
+   * Fila de fala: a resposta da IA chega frase por frase (streaming) e cada frase entra na fila.
+   * A próxima só começa quando a anterior termina (nunca duas vozes ao mesmo tempo).
+   */
+  enqueue(text, { noExt = false } = {}) {
+    const t = String(text || '').trim();
+    if (!t) return false;
     if (!this.getSetting('assistant.voiceEnabled', true)) return false;
+    if (!this.speaking && !this._q?.length) return this.speak(t, { interrupt: false, noExt });
+    (this._q ||= []).push({ t, noExt });
+    // voz do Gemini: já pede o áudio desta frase enquanto a anterior toca
+    if (!noExt) { try { this.extSpeaker?.prefetch?.(t); } catch { /* ignora */ } }
+    return true;
+  }
+
+  /** Há fala tocando ou na fila. */
+  get busySpeaking() {
+    return !!this.speaking || !!this._q?.length;
+  }
+
+  #drain() {
+    const n = this._q?.shift();
+    if (n) setTimeout(() => this.speak(n.t, { interrupt: false, noExt: n.noExt, keepQueue: true }), 30);
+  }
+
+  speak(text, { interrupt = true, plain = false, noExt = false, keepQueue = false } = {}) {
+    if (!this.getSetting('assistant.voiceEnabled', true)) return false;
+    // fala nova "por cima" descarta o que estava na fila; fala da própria fila não
+    if (interrupt && !keepQueue) this._q = [];
     // Voz do Gemini (quando ligada, com internet): se falhar ou demorar, cai na voz do aparelho.
     if (!plain && !noExt && this.extSpeaker?.enabled?.()) return this.#speakExt(text, interrupt);
     if (!this.ttsSupported || !this.#canSpeak()) return false;
@@ -164,9 +191,10 @@ export class VoiceService extends Emitter {
       this._u = null;
       this.speaking = false;
       this.emit('speaking', false);
-      this.#resume();
+      // entre uma frase e outra da mesma resposta o microfone continua pausado (sem reiniciar à toa)
+      if (!this._q?.length) this.#resume();
     };
-    u.onend = end;
+    u.onend = () => { const was = finished; end(); if (!was) this.#drain(); };
     u.onerror = (e) => {
       const err = e && e.error;
       if (err === 'interrupted' || err === 'canceled') return end();
@@ -174,15 +202,16 @@ export class VoiceService extends Emitter {
       this.emit('ttserror', this.lastError);
       end();
       // 1ª falha: tenta de novo sem voz, tom e velocidade personalizados
-      if (!plain) setTimeout(() => this.speak(text, { interrupt: true, plain: true }), 150);
+      if (!plain) setTimeout(() => this.speak(text, { interrupt: true, plain: true, keepQueue: true }), 150);
+      else this.#drain();
     };
     // se nada começar em 3s, o motor de voz travou: reinicia e tenta de forma simples
     const watchdog = setTimeout(() => {
       if (started || finished) return;
       try { synth.cancel(); } catch { /* ignora */ }
       end();
-      if (!plain) this.speak(text, { interrupt: false, plain: true });
-      else { this.lastError = 'sem-som'; this.emit('ttserror', this.lastError); }
+      if (!plain) this.speak(text, { interrupt: false, plain: true, keepQueue: true });
+      else { this.lastError = 'sem-som'; this.emit('ttserror', this.lastError); this.#drain(); }
     }, 3000);
     this._u = u; // mantém a referência até o fim (o navegador pode descartar a fala antes)
     this.#pause();
@@ -208,7 +237,8 @@ export class VoiceService extends Emitter {
       if (tok !== this._extTok) return;
       this.speaking = false;
       this.emit('speaking', false);
-      this.#resume();
+      if (this._q?.length) this.#drain();
+      else this.#resume();
     };
     Promise.resolve()
       .then(() => this.extSpeaker.say(String(text).slice(0, 900)))
@@ -218,12 +248,13 @@ export class VoiceService extends Emitter {
         this.speaking = false;
         this.emit('speaking', false);
         // Cai na voz do aparelho (só o que faltou falar); se nem ela puder, solta o microfone.
-        if (!this.speak(err?.remaining || text, { interrupt: false, noExt: true })) this.#resume();
+        if (!this.speak(err?.remaining || text, { interrupt: false, noExt: true, keepQueue: true })) this.#resume();
       });
     return true;
   }
 
   cancelSpeech() {
+    this._q = [];
     this._extTok = (this._extTok || 0) + 1;
     try { this.extSpeaker?.stop?.(); } catch { /* ignora */ }
     this.env.speechSynthesis?.cancel();

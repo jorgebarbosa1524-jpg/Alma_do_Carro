@@ -142,7 +142,7 @@ export function mountSettings(root, ctx) {
       h('h3', { class: 'set-sub' }, 'Claude: o cérebro do Bolt'),
       h('p', { class: 'muted' }, 'Com a chave do Claude, o Bolt conversa de verdade sobre qualquer assunto, lembra do que você contou e comanda o carro pela conversa: rota, Waze, música e rádio, relatório e checagens. Crie a chave em platform.claude.com (API Keys) e coloque créditos em Billing. A chave fica salva só neste aparelho.'),
       field('Chave da API do Claude', input({ type: 'password', value: s.get('ai.claudeKey', ''), placeholder: 'Cole a chave (começa com sk-ant-…)', autocomplete: 'off', on: { change: (e) => { s.set('ai.claudeKey', e.target.value.trim()); check(); } } })),
-      field('Modelo do Claude', select(CLAUDE_MODELS, s.get('ai.claudeModel', '') || 'claude-sonnet-5-5', { on: { change: (e) => s.set('ai.claudeModel', e.target.value) } })),
+      field('Modelo do Claude', select(CLAUDE_MODELS, s.get('ai.claudeModel', '') || 'auto', { on: { change: (e) => s.set('ai.claudeModel', e.target.value) } })),
       memoryBox(),
       h('h3', { class: 'set-sub' }, 'Gemini (alternativa e voz)'),
       h('p', { class: 'muted' }, 'Sem a chave do Claude, a conversa usa o Gemini. A voz do Gemini funciona junto com o Claude: o Claude pensa e o Gemini fala.'),

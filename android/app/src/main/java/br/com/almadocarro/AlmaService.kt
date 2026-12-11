@@ -38,6 +38,27 @@ class AlmaService : Service() {
             try { ctx.stopService(Intent(ctx, AlmaService::class.java)) } catch (_: Throwable) { }
         }
 
+        private var wakeLock: PowerManager.WakeLock? = null
+
+        /** Segura (ou solta) o processador. Máximo de 6 h por segurança. */
+        @Synchronized
+        fun holdWake(on: Boolean) {
+            try {
+                if (on) {
+                    val w = wakeLock ?: Alma.app.getSystemService(PowerManager::class.java)
+                        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "alma:bolt")
+                        .apply { setReferenceCounted(false) }
+                    wakeLock = w
+                    if (!w.isHeld) w.acquire(6 * 60 * 60 * 1000L)
+                } else {
+                    wakeLock?.let { if (it.isHeld) it.release() }
+                    wakeLock = null
+                }
+            } catch (e: Throwable) {
+                Log.w(Alma.TAG, "wake lock", e)
+            }
+        }
+
         fun startIfAllowed(ctx: Context) {
             if (types(ctx) == 0) return
             try {
@@ -59,11 +80,10 @@ class AlmaService : Service() {
         }
     }
 
-    private var wake: PowerManager.WakeLock? = null
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private val watch = object : Runnable {
         override fun run() {
-            if (Journey.watchdog()) { shutdown(); return }
+            if (Journey.watchdog()) { Edition.watchdogStop(); shutdown(); return }
             handler.postDelayed(this, 30_000)
         }
     }
@@ -89,13 +109,7 @@ class AlmaService : Service() {
             Alma.main.post { try { Alma.web } catch (_: Throwable) { } }
         }
         if (intent?.action == ACTION_STOP) {
-            Alma.quit()
-            Alma.beep.unmuteNow()
-            Alma.beep.ensureMediaAudible()
-            Alma.obd.disconnect()
-            Alma.web.eval("try{__alma.voice.stopListening()}catch(e){}")
-            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            Edition.stopFromNotification(this)
             return START_NOT_STICKY
         }
         val open = PendingIntent.getActivity(
@@ -124,18 +138,15 @@ class AlmaService : Service() {
         }
         handler.removeCallbacks(watch)
         handler.postDelayed(watch, 30_000)
-        if (wake == null) {
-            wake = getSystemService(PowerManager::class.java)
-                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "alma:bolt")
-                .apply { setReferenceCounted(false); acquire(6 * 60 * 60 * 1000L) }
-        }
+        // Edição completa: processador acordado enquanto o serviço roda (como sempre foi).
+        // Edição EcoSport: só com sessão ativa (Edition.sessionActive).
+        if (Edition.WAKE_WITH_SERVICE) holdWake(true)
         return START_STICKY
     }
 
     override fun onDestroy() {
         handler.removeCallbacks(watch)
-        try { wake?.release() } catch (_: Throwable) { }
-        wake = null
+        holdWake(false)
         super.onDestroy()
     }
 }

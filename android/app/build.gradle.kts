@@ -24,8 +24,8 @@ android {
         applicationId = "br.com.almadocarro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 47
-        versionName = "2.4.0"
+        versionCode = 48
+        versionName = "2.5.0"
     }
 
     signingConfigs {
@@ -53,6 +53,21 @@ android {
             dimension = "carro"
             applicationIdSuffix = ".ecosport"
             resValue("string", "app_name", "Alma da EcoSport")
+        }
+    }
+
+    // Três edições:
+    //  - Civic (Gabriel) = edição completa, src/full: Android Auto e OBD2 por Bluetooth clássico, BLE, Wi-Fi e USB.
+    //  - Jeep (Jorge)    = edição enxuta, src/lean + src/renegade: sem Android Auto; Bluetooth clássico e cabo USB.
+    //  - EcoSport (Jean) = edição enxuta, src/lean + src/ecosport: sem Android Auto; só Bluetooth clássico.
+    sourceSets {
+        getByName("civic") {
+            java.srcDir("src/full/java")
+            res.srcDir("src/full/res")
+            manifest.srcFile("src/full/AndroidManifest.xml")
+        }
+        for (ed in listOf("renegade", "ecosport")) {
+            getByName(ed) { java.srcDir("src/lean/java") }
         }
     }
 
@@ -93,7 +108,20 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.lifecycle:lifecycle-common:2.8.7")
     implementation("androidx.lifecycle:lifecycle-livedata:2.8.7")
-    implementation("androidx.car.app:app:1.7.0")
-    implementation("androidx.car.app:app-projected:1.7.0")
-    implementation("com.github.mik3y:usb-serial-for-android:3.8.1")
+    // Android Auto: só no Civic. Cabo USB: Civic e Jeep. A EcoSport não tem nenhum dos dois.
+    add("civicImplementation", "androidx.car.app:app:1.7.0")
+    add("civicImplementation", "androidx.car.app:app-projected:1.7.0")
+    add("civicImplementation", "com.github.mik3y:usb-serial-for-android:3.8.1")
+    add("renegadeImplementation", "com.github.mik3y:usb-serial-for-android:3.8.1")
+}
+
+// Edições enxutas: os transportes OBD2 por Bluetooth LE e Wi-Fi do painel web nem entram no APK
+// (cada uma tem o seu obd-transports.js em src/<edição>/assets/www).
+androidComponents {
+    onVariants(selector().withFlavor("carro" to "renegade")) { v ->
+        v.androidResources.ignoreAssetsPatterns.addAll(listOf("obd-ble.js", "obd-wifi.js"))
+    }
+    onVariants(selector().withFlavor("carro" to "ecosport")) { v ->
+        v.androidResources.ignoreAssetsPatterns.addAll(listOf("obd-ble.js", "obd-wifi.js"))
+    }
 }

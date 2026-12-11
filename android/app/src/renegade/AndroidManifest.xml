@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Edição Jeep (Jorge): sem Android Auto; OBD2 por Bluetooth clássico e cabo USB (ELM327 USB).
+  Junta-se ao manifesto principal (src/main).
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+
+    <application>
+        <activity android:name=".MainActivity" android:exported="true">
+            <!-- Cabo OBD2 USB (só chips de cabos ELM327): marcando "usar por padrão", a central
+                 lembra a permissão e o Bolt conecta sozinho toda vez que o carro liga. -->
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/usb_obd_filter" />
+        </activity>
+    </application>
+</manifest>

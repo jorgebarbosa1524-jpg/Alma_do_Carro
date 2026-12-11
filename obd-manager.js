@@ -8,10 +8,10 @@ import { PARAMS, PID_TO_PARAM } from './config.js';
 import { Emitter } from './events.js';
 import { sleep } from './utils.js';
 import { Elm327Session, ObdError } from './obd-protocol.js';
-import { BleTransport } from './obd-ble.js';
-import { WifiTransport } from './obd-wifi.js';
+// Quais transportes existem depende da edição do app: este arquivo é substituído na edição
+// EcoSport (android/app/src/ecosport/assets/www/obd-transports.js) por um só com Bluetooth clássico.
+import { transportFactories, transportAvailability } from './obd-transports.js';
 import { NativeBridgeTransport } from './obd-native.js';
-import { ADAPTER_KINDS, PLATFORM_HINT } from './obd-transport.js';
 
 export const ObdState = Object.freeze({
   IDLE: 'idle',
@@ -56,28 +56,12 @@ export class ObdManager extends Emitter {
     this.now = now;
     this.sessionOptions = sessionOptions;
     this.factories = {
-      ble: () => new BleTransport(),
-      wifi: (o) => new WifiTransport(this.#wifiOptions(o)),
-      spp: (o) => new NativeBridgeTransport({ mode: 'spp', ...o }),
-      native: (o) => new NativeBridgeTransport({ mode: o?.mode || 'ble', ...o }),
+      ...transportFactories(() => this.settings),
       ...factories,
     };
     this.logLines = [];
     this.state = ObdState.IDLE;
     this.info = { kind: null, adapterName: null, adapter: null, protocol: null, supportedPids: [], lastError: null, reconnectAttempt: 0, lastDataTs: null, readsPerSec: 0 };
-  }
-
-  #wifiOptions(o = {}) {
-    const s = this.settings;
-    return {
-      mode: s?.get('obd.wifiMode', 'bridge'),
-      host: s?.get('obd.wifiHost', '192.168.0.10'),
-      port: s?.get('obd.wifiPort', 35000),
-      bridgeUrl: s?.get('obd.bridgeUrl', ''),
-      bridgeToken: s?.get('obd.bridgeToken', ''),
-      wsUrl: s?.get('obd.wsUrl', ''),
-      ...o,
-    };
   }
 
   get status() {
@@ -90,23 +74,7 @@ export class ObdManager extends Emitter {
 
   /** Disponibilidade honesta de cada tipo de adaptador neste ambiente. */
   availability(env = globalThis) {
-    return ADAPTER_KINDS.map((k) => {
-      let supported = true;
-      let reason = '';
-      if (k.kind === 'ble') {
-        supported = BleTransport.isSupported(env);
-        reason = supported ? '' : BleTransport.unsupportedReason(env) || PLATFORM_HINT.ble;
-      } else if (k.kind === 'spp') {
-        supported = NativeBridgeTransport.isSupported('spp', env);
-        reason = supported ? '' : PLATFORM_HINT.spp;
-      } else if (k.kind === 'native') {
-        supported = NativeBridgeTransport.isSupported('native', env);
-        reason = supported ? '' : PLATFORM_HINT.native;
-      } else if (k.kind === 'wifi') {
-        reason = PLATFORM_HINT.wifi;
-      }
-      return { ...k, supported, reason };
-    });
+    return transportAvailability(env);
   }
 
   #log(text, level = 'info') {

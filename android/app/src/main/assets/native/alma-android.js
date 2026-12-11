@@ -9,6 +9,8 @@
   var A = window.AlmaAndroid;
   if (!A) return;
   var N = (window.__almaNative = window.__almaNative || {});
+  /** "completa" (Jeep, Civic) ou "ecosport". */
+  var EDITION = (function () { try { return String(A.edition ? A.edition() : 'completa'); } catch (e) { return 'completa'; } })();
 
   function parse(s, d) { try { return s ? JSON.parse(s) : d; } catch (e) { return d; } }
   function listen(target, type, fn) { (target._l[type] = target._l[type] || []).push(fn); }
@@ -293,7 +295,9 @@
       playSearch: function (app, q) { try { return String(A.mediaPlaySearch(String(app || 'spotify'), String(q))); } catch (e) { return 'erro'; } },
       video: function (q) { try { return !!A.mediaVideo(String(q)); } catch (e) { return false; } },
     },
-    aa: function (on) { try { if (on === undefined) return !!A.aaEnabled(); A.setAaEnabled(!!on); return !!on; } catch (e) { return false; } },
+    // Android Auto só existe na edição completa (hoje: Civic)
+    aa: EDITION !== 'completa' ? undefined : function (on) { try { if (on === undefined) return !!A.aaEnabled(); A.setAaEnabled(!!on); return !!on; } catch (e) { return false; } },
+    edition: EDITION,
     openInternet: function () { try { A.openInternet(); } catch (e) { /* ignora */ } },
     hasInternet: function () { try { return !!A.hasInternet(); } catch (e) { return true; } },
     quit: function () { try { A.quitApp(); } catch (e) { /* ignora */ } },
@@ -400,6 +404,7 @@
     autoConnectObd(a);
     watchObdStall(a);
     watchJourney(a);
+    installShutdown(a);
   }, 250);
 
   /* Vigia do OBD2: "conectado" mas 20 s sem nenhum dado = conexão presa. Reconecta sozinho. */
@@ -492,6 +497,34 @@
    * Jornada: avisa o lado nativo (relógio confiável dos 12 min e serviço em segundo plano).
    * Fim da jornada = viagem já salva -> para de procurar o adaptador, solta o OBD2 e para o serviço.
    */
+  /*
+   * Encerramento central (edição EcoSport): o lado nativo chama __almaNative.shutdown(motivo)
+   * pelo botão ENCERRAR, pelo Encerrar do app ou pelo fim automático dos 12 minutos.
+   * Aqui: finaliza e salva a jornada, para a busca do adaptador, solta o OBD2, para voz/GPS
+   * e só então confirma (AlmaAndroid.shutdownReady). Protegido contra chamada dupla.
+   */
+  function installShutdown(a) {
+    var running = null;
+    N.shutdown = function (reason) {
+      if (running) return running;
+      var done = function () { running = null; try { A.shutdownReady && A.shutdownReady(); } catch (e) { /* ignora */ } };
+      running = (async function () {
+        try {
+          var t = a.trips;
+          if (t && t.active) {
+            await t.stop(reason === 'auto' ? 'Fim da jornada (12 min sem comunicação com o carro)' : 'Encerrado pelo botão ENCERRAR');
+          }
+        } catch (e) { N.diag && N.diag('encerrar: falha ao salvar a jornada: ' + (e && e.message)); }
+        try { await (N.obdHold ? N.obdHold() : a.obd.disconnect()); } catch (e) { /* ignora */ }
+        try { a.nav && a.nav.cancel && a.nav.cancel({ silent: true }); } catch (e) { /* ignora */ }
+        try { a.nav && a.nav.stopGps && a.nav.stopGps(); } catch (e) { /* ignora */ }
+        try { a.voice.setConvo && a.voice.setConvo(false); a.voice.stopListening(); a.voice.cancelSpeech(); } catch (e) { /* ignora */ }
+        try { a.assistant && a.assistant.stop && a.assistant.stop(); } catch (e) { /* ignora */ }
+      })().then(done, done);
+      return running;
+    };
+  }
+
   function watchJourney(a) {
     var t = a.trips;
     if (!t || !A.journeyOpen) return;

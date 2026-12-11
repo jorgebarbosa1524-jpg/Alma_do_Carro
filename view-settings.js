@@ -52,9 +52,10 @@ export function mountSettings(root, ctx) {
       assistantCard(),
       aiCard(),
       obdCard(),
-      window.BoltNative?.aa ? card('Aparelho e conexões', { iconName: 'link' },
+      window.BoltNative ? card('Aparelho e conexões', { iconName: 'link' },
         row('Abrir o Wi-Fi quando estiver sem internet', 'Ao abrir o Bolt sem internet, mostra a tela de Wi-Fi para conectar no roteador do celular.', toggle(!!s.get('net.autoOpen', true), (v) => s.set('net.autoOpen', v))),
-        row('Usar no Android Auto', 'Deixe desligado se o Bolt roda direto na multimídia ou no celular. Ligado, ele pode ir para a tela do Android Auto.', toggle(!!window.BoltNative.aa(), (v) => window.BoltNative.aa(v)))) : null,
+        // Android Auto só existe na edição completa (Civic)
+        window.BoltNative.aa ? row('Usar no Android Auto', 'Deixe desligado se o Bolt roda direto na multimídia ou no celular. Ligado, ele pode ir para a tela do Android Auto.', toggle(!!window.BoltNative.aa(), (v) => window.BoltNative.aa(v))) : null) : null,
       card('Mapa e avisos da via', { iconName: 'pin' },
         row('Avisos de radar e limite', 'Radares e limite de velocidade do OpenStreetMap (grátis). O Bolt avisa: "Radar de 60 em 400 metros".', toggle(!!s.get('nav.alerts', true), (v) => s.set('nav.alerts', v))),
         row('Falar os avisos', 'Desligado, os avisos só aparecem na tela do mapa.', toggle(!!s.get('nav.alertsVoice', true), (v) => s.set('nav.alertsVoice', v))),

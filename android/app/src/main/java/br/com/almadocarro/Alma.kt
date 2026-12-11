@@ -8,8 +8,6 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
-import androidx.car.app.connection.CarConnection
-import br.com.almadocarro.car.CarNotifier
 import java.lang.ref.WeakReference
 
 /**
@@ -52,16 +50,8 @@ object Alma {
             }
         } catch (_: Throwable) {
         }
-        try {
-            CarConnection(application).type.observeForever { type ->
-                // Android Auto desligado nas configurações: o Bolt ignora o carro "conectado"
-                // (no celular do Jean aparecia a tela preta "aberto na multimídia" sem multimídia).
-                carConnected = (type == CarConnection.CONNECTION_TYPE_PROJECTION ||
-                    type == CarConnection.CONNECTION_TYPE_NATIVE) && web.aaEnabled()
-            }
-        } catch (e: Throwable) {
-            Log.w(TAG, "CarConnection indisponível", e)
-        }
+        // Android Auto: só na edição completa (Jeep e Civic). Veja Edition.kt de cada edição.
+        Edition.initCar(application)
     }
 
     /** Executa JavaScript no painel (sempre na thread principal). */
@@ -74,33 +64,15 @@ object Alma {
         main.post {
             focus.acquire(FocusManager.LISTEN, 12_000)
             if (carConnected && !carVisible) {
-                CarNotifier.notify(app, "Bolt", "Pode falar, estou ouvindo.", false)
+                Edition.carNotify("Bolt", "Pode falar, estou ouvindo.", false)
             } else if (bringToFront && !Bubble.armed && !carConnected && !activityVisible && Settings.canDrawOverlays(app)) {
                 bringToFront(app)
             }
         }
     }
 
-    /**
-     * Botão "Encerrar": para tudo de verdade (voz, microfone, GPS, OBD, bolinha, serviço)
-     * e fecha o app. Na próxima vez que abrir, o Bolt começa do zero.
-     */
-    fun quit() {
-        main.post {
-            try { web.eval("try{__alma.nav&&__alma.nav.cancel({silent:true});__alma.nav&&__alma.nav.stopGps();__alma.voice.setConvo&&__alma.voice.setConvo(false);__alma.voice.stopListening();__alma.voice.cancelSpeech()}catch(e){}") } catch (_: Throwable) { }
-            try { PcmPlayer.stop() } catch (_: Throwable) { }
-            try { tts.cancel() } catch (_: Throwable) { }
-            try { beep.unmuteNow(); beep.ensureMediaAudible() } catch (_: Throwable) { }
-            // devolve o som para o rádio/Spotify (larga o foco de áudio na hora)
-            try { focus.releaseNow(FocusManager.SPEAK); focus.releaseNow(FocusManager.LISTEN) } catch (_: Throwable) { }
-            try { Bubble.armed = false; Bubble.hide() } catch (_: Throwable) { }
-            Thread { try { obd.disconnect() } catch (_: Throwable) { } }.start()
-            try { app.stopService(Intent(app, AlmaService::class.java)) } catch (_: Throwable) { }
-            try { (activity)?.finishAndRemoveTask() } catch (_: Throwable) { }
-            // encerra o processo (o painel web parava de rodar só assim: GPS e falas param na hora)
-            main.postDelayed({ android.os.Process.killProcess(android.os.Process.myPid()) }, 900)
-        }
-    }
+    /** Botão "Encerrar": cada edição encerra do seu jeito (Edition.kt). */
+    fun quit() = Edition.quit()
 
     fun bringToFront(ctx: Context) {
         try {
@@ -118,7 +90,7 @@ class AlmaApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Alma.init(this)
-        CarNotifier.createChannel(this)
+        Edition.createChannels(this)
         AlmaService.createChannel(this)
     }
 }

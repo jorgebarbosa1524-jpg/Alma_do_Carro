@@ -1,12 +1,15 @@
 /** Diálogo de conexão OBD2: escolha do adaptador, progresso, erros e desconexão. */
 import { h, ic, badge, button, field, input, select, modal, toast, clear, segmented } from './ui.js';
 import { friendlyObdError, ObdState } from './obd-manager.js';
+import { DEFAULT_KIND } from './obd-transports.js';
 
 export function openObdDialog(ctx) {
   const { obd, ds, settings } = ctx;
   const avail = obd.availability(window);
-  let kind = settings.get('obd.preferred', 'ble');
-  if (!avail.find((a) => a.kind === kind)?.supported && kind !== 'wifi') kind = avail.find((a) => a.supported)?.kind || 'wifi';
+  let kind = settings.get('obd.preferred', DEFAULT_KIND);
+  // tipo salvo que não existe nesta edição (ex.: BLE/Wi-Fi na edição EcoSport): usa o que existe
+  if (!avail.some((a) => a.kind === kind)) kind = avail.find((a) => a.supported)?.kind || avail[0]?.kind || DEFAULT_KIND;
+  if (!avail.find((a) => a.kind === kind)?.supported && kind !== 'wifi') kind = avail.find((a) => a.supported)?.kind || (avail.some((a) => a.kind === 'wifi') ? 'wifi' : kind);
   let error = '';
   let connecting = false;
 

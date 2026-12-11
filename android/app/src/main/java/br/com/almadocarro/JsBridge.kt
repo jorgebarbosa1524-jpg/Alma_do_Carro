@@ -2,7 +2,6 @@ package br.com.almadocarro
 
 import android.os.Build
 import android.webkit.JavascriptInterface
-import br.com.almadocarro.car.CarNotifier
 import org.json.JSONObject
 import java.util.concurrent.Executors
 
@@ -69,13 +68,14 @@ class JsBridge {
     @JavascriptInterface fun journeyOpen(open: Boolean) = Journey.setOpen(open)
     @JavascriptInterface fun journeyEnded() = Journey.ended()
     /** O Bolt está na tela (celular ou multimídia)? */
+    /** O painel terminou de salvar no encerramento central (edição EcoSport). */
+    @JavascriptInterface fun shutdownReady() = Edition.shutdownReady()
+    /** Nome da edição: "completa" ou "ecosport". */
+    @JavascriptInterface fun edition(): String = Edition.NAME
     @JavascriptInterface fun appVisible(): Boolean = Alma.activityVisible || Alma.carVisible
 
-    @JavascriptInterface fun aaEnabled(): Boolean = Alma.web.aaEnabled()
-    @JavascriptInterface fun setAaEnabled(on: Boolean) {
-        Alma.app.getSharedPreferences("alma", 0).edit().putBoolean("aa_enabled", on).apply()
-        if (!on) Alma.main.post { Alma.web.releaseCar() }
-    }
+    @JavascriptInterface fun aaEnabled(): Boolean = Edition.aaEnabled()
+    @JavascriptInterface fun setAaEnabled(on: Boolean) = Edition.setAaEnabled(on)
 
     /** Abre a tela de internet (Wi-Fi) do aparelho. */
     @JavascriptInterface fun openInternet() {
@@ -138,7 +138,7 @@ class JsBridge {
     fun assistantMessage(text: String) {
         if (text.isBlank()) return
         Alma.main.post {
-            if (Alma.carConnected && !Alma.carVisible) CarNotifier.notify(Alma.app, "Bolt", text, false)
+            if (Alma.carConnected && !Alma.carVisible) Edition.carNotify("Bolt", text, false)
         }
     }
 
@@ -146,7 +146,7 @@ class JsBridge {
     fun alertRaised(level: String, title: String, message: String) {
         Alma.main.post {
             if (Alma.carConnected && !Alma.carVisible) {
-                CarNotifier.notify(Alma.app, title.ifBlank { "Alerta" }, message, level == "critical")
+                Edition.carNotify(title.ifBlank { "Alerta" }, message, level == "critical")
             }
         }
     }

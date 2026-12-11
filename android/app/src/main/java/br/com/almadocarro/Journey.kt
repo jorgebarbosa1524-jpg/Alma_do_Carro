@@ -34,6 +34,7 @@ object Journey {
 
     /** Chegou resposta real do carro (o painel chama no máximo a cada poucos segundos). */
     fun valid() {
+        Edition.sessionActive()
         val now = SystemClock.elapsedRealtime()
         // grava no disco no máximo a cada 5 s
         if (now - lastWrite < 5000) return
@@ -64,16 +65,18 @@ object Journey {
         }
     }
 
+    /** Encerramento central: jornada fechada, sem pedido de reabrir. */
+    fun markClosed() {
+        open = false
+        prefs().edit().putBoolean("open", false).apply()
+    }
+
     /** O painel encerrou a jornada (viagem salva): para o serviço e tira a notificação. */
     fun ended() {
         open = false
         prefs().edit().putBoolean("open", false).apply()
         Log.i(Alma.TAG, "Jornada encerrada: parando o serviço em segundo plano")
-        Alma.main.post {
-            try { Bubble.armed = false; Bubble.hide() } catch (_: Throwable) { }
-            try { Alma.focus.releaseNow(FocusManager.SPEAK); Alma.focus.releaseNow(FocusManager.LISTEN) } catch (_: Throwable) { }
-            AlmaService.stop(Alma.app)
-        }
+        Edition.journeyEnded()
     }
 
     /**

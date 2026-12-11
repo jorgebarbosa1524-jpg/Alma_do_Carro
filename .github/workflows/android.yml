@@ -48,8 +48,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # Só o ramo "estavel" substitui o APK estável; qualquer outro ramo publica em "apk-teste".
-          TAG=apk-teste; TITLE="Alma do Carro - versão de TESTE ($GITHUB_REF_NAME)"
+          TAG=apk-teste; TITLE="Alma do Carro - versão de TESTE ($GITHUB_REF_NAME)"; FILES="AlmaDoCarro.apk AlmaDaEcoSport.apk AlmaDoCivic.apk"
           if [ "$GITHUB_REF_NAME" = "estavel" ]; then TAG=apk-estavel; TITLE="Alma do Carro - versão estável"; fi
+          # Refatoração das edições enxutas: só Jeep e EcoSport, num link próprio (não mexe no teste do Civic).
+          if [ "$GITHUB_REF_NAME" = "ecosport-refatoracao" ]; then TAG=apk-teste-enxuta; TITLE="Jeep e EcoSport - edição enxuta (TESTE)"; FILES="AlmaDoCarro.apk AlmaDaEcoSport.apk"; fi
           gh release delete "$TAG" --yes --cleanup-tag -R "$GITHUB_REPOSITORY" || true
-          gh release create "$TAG" AlmaDoCarro.apk AlmaDaEcoSport.apk AlmaDoCivic.apk -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+          gh release create "$TAG" $FILES -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "$TITLE" --notes "AlmaDoCarro.apk = Jeep Renegade (Jorge). AlmaDaEcoSport.apk = EcoSport 2006 (Jean). AlmaDoCivic.apk = Civic G8 2010 (Gabriel)." --latest=false

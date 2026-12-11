@@ -5,13 +5,12 @@
     <!-- Painel / IA -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
 
     <!-- Voz (escuta pelo nome em segundo plano) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
-    <!-- OBD2: Bluetooth clássico (SPP) e BLE -->
+    <!-- OBD2: Bluetooth clássico (SPP). BLE, Wi-Fi e USB: só na edição completa (src/full) -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
@@ -35,12 +34,7 @@
     <!-- Opcional: trazer o Bolt para a frente no celular quando chamado -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
-    <!-- Android Auto: app de navegação desenhando a própria tela -->
-    <uses-permission android:name="androidx.car.app.NAVIGATION_TEMPLATES" />
-    <uses-permission android:name="androidx.car.app.ACCESS_SURFACE" />
-
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
-    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 
@@ -64,8 +58,6 @@
         <package android:name="com.google.android.googlequicksearchbox" />
     </queries>
 
-    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
-
     <application
         android:name=".AlmaApp"
         android:allowBackup="true"
@@ -87,14 +79,6 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Cabo OBD2 USB (só chips de cabos ELM327): marcando "usar por padrão", a central
-                 lembra a permissão e o Bolt conecta sozinho toda vez que o carro liga. -->
-            <intent-filter>
-                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
-            </intent-filter>
-            <meta-data
-                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
-                android:resource="@xml/usb_obd_filter" />
         </activity>
 
         <service
@@ -111,24 +95,6 @@
             android:name=".AlmaService"
             android:exported="false"
             android:foregroundServiceType="microphone|connectedDevice|location" />
-
-        <!-- Android Auto -->
-        <service
-            android:name=".car.AlmaCarAppService"
-            android:exported="true"
-            tools:ignore="ExportedService">
-            <intent-filter>
-                <action android:name="androidx.car.app.CarAppService" />
-                <category android:name="androidx.car.app.category.NAVIGATION" />
-            </intent-filter>
-        </service>
-
-        <meta-data
-            android:name="androidx.car.app.minCarApiLevel"
-            android:value="1" />
-        <meta-data
-            android:name="com.google.android.gms.car.application"
-            android:resource="@xml/automotive_app_desc" />
 
     </application>
 </manifest>

@@ -11,7 +11,9 @@ import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
 import android.net.Uri
+import android.util.DisplayMetrics
 import android.util.Log
+import android.view.Display
 import android.view.Surface
 import android.view.ViewGroup
 import android.webkit.ConsoleMessage
@@ -26,6 +28,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.webkit.WebViewAssetLoader
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.ByteArrayInputStream
 
 /**
@@ -200,6 +204,8 @@ class WebHost(private val app: Application) {
             webView.onResume()
             webView.resumeTimers()
             webView.requestFocus()
+            if (SAME_SCALE) Log.i(Alma.TAG, "painel -> " + (if (target === activityContainer) "tela do celular" else "tela invisível") + " (densidade ${target.resources.displayMetrics.densityDpi} dpi)")
+            if (SAME_SCALE && target === activityContainer) webView.postDelayed({ checkScale(true) }, 700)
         }
         val h = hiddenTarget
         if (h != null && target !== h.root) {
@@ -208,15 +214,71 @@ class WebHost(private val app: Application) {
         }
     }
 
+    /**
+     * EcoSport: a tela invisível usa a MESMA densidade e o mesmo tamanho da tela do celular.
+     * Antes ela era 1280x720 a 160 dpi (densidade 1,0) e o celular ~420 dpi (2,6): ao voltar para o
+     * Bolt, o WebView às vezes continuava desenhando com a densidade da tela invisível — o painel
+     * aparecia com 38% do tamanho (160/420) no canto superior esquerdo, mas os toques seguiam a
+     * densidade certa (toque "no lugar antigo"). Com a mesma densidade nos dois lugares, a troca de
+     * tela não muda a escala. Jeep (central multimídia) segue como estava.
+     */
+    private val SAME_SCALE: Boolean get() = BuildConfig.FLAVOR == "ecosport"
+
+    private fun hiddenSize(): Triple<Int, Int, Int> {
+        if (!SAME_SCALE) return Triple(1280, 720, 160)
+        return try {
+            val m = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            app.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(m)
+            // a densidade em uso (inclui o "zoom da tela" do Android/One UI) vem da configuração atual
+            val dpi = app.resources.configuration.densityDpi.takeIf { it > 0 } ?: m.densityDpi
+            if (m.widthPixels < 200 || m.heightPixels < 200 || dpi < 80) Triple(1280, 720, 160)
+            else Triple(m.widthPixels, m.heightPixels, dpi)
+        } catch (_: Throwable) {
+            Triple(1280, 720, 160)
+        }
+    }
+
+    /**
+     * Confere, depois de voltar para a tela do celular, se a página enxerga a mesma escala que o
+     * Android. Registra no log (diagnóstico) e, se estiver diferente, recoloca o WebView na tela uma
+     * vez (sem recarregar a página, sem mexer no OBD2 nem na viagem).
+     */
+    private fun checkScale(retry: Boolean) {
+        val c = activityContainer ?: return
+        if (webView.parent !== c || c.width == 0) return
+        val dens = c.resources.displayMetrics.density
+        val js = "(function(){var v=window.visualViewport;return JSON.stringify({w:innerWidth,h:innerHeight,dpr:devicePixelRatio,vw:v?v.width:0,vs:v?v.scale:1})})()"
+        try {
+            webView.evaluateJavascript(js) { raw ->
+                try {
+                    val o = JSONObject(JSONArray("[$raw]").getString(0))
+                    val dpr = o.optDouble("dpr", dens.toDouble())
+                    val cssW = o.optDouble("w", 0.0)
+                    val expW = webView.width / dens
+                    Log.i(Alma.TAG, "escala: janela ${c.width}x${c.height} webview ${webView.width}x${webView.height} densidade $dens | página ${o}")
+                    val wrong = Math.abs(dpr - dens) > 0.1 || (cssW > 0 && Math.abs(cssW - expW) > 12) || Math.abs(o.optDouble("vs", 1.0) - 1.0) > 0.05
+                    if (wrong && retry && webView.parent === c) {
+                        Log.w(Alma.TAG, "escala divergente: recolocando o painel na tela")
+                        c.removeView(webView)
+                        c.addView(webView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                        webView.onResume()
+                        webView.requestFocus()
+                        webView.postDelayed({ checkScale(false) }, 700)
+                    }
+                } catch (_: Throwable) { }
+            }
+        } catch (_: Throwable) { }
+    }
+
     private fun ensureHidden(): DisplayTarget {
         hiddenTarget?.let { return it }
-        val w = 1280
-        val hgt = 720
+        val (w, hgt, dpi) = hiddenSize()
         val reader = ImageReader.newInstance(w, hgt, PixelFormat.RGBA_8888, 2)
         reader.setOnImageAvailableListener({ r ->
             try { r.acquireLatestImage()?.close() } catch (_: Throwable) { }
         }, Alma.main)
-        val t = DisplayTarget("hidden", reader.surface, w, hgt, 160, reader)
+        val t = DisplayTarget("hidden", reader.surface, w, hgt, dpi, reader)
         hiddenTarget = t
         return t
     }

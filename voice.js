@@ -129,9 +129,14 @@ export class VoiceService extends Emitter {
     }
     this._hold = false;
     clearTimeout(this._holdT);
+    const since = Date.now();
     const tryResume = () => {
       if (this._hold) return;
-      if (this.busySpeaking) { this._holdT = setTimeout(tryResume, 300); return; }
+      if (this.busySpeaking) {
+        // trava de segurança: nenhuma fala dura 45 s; se o motor de voz não avisou o fim, destrava
+        if (Date.now() - since > 45000) this.#unstick('hold');
+        else { this._holdT = setTimeout(tryResume, 300); return; }
+      }
       this.#resume();
     };
     this._holdT = setTimeout(tryResume, 300);
@@ -186,7 +191,7 @@ export class VoiceService extends Emitter {
     const t = String(text || '').trim();
     if (!t) return false;
     if (!this.getSetting('assistant.voiceEnabled', true)) return false;
-    if (!this.speaking && !this._q?.length) return this.speak(t, { interrupt: false, noExt });
+    if (!this.busySpeaking) return this.speak(t, { interrupt: false, noExt });
     (this._q ||= []).push({ t, noExt });
     this.#remember(t);
     // voz do Gemini: já pede o áudio desta frase enquanto a anterior toca
@@ -194,9 +199,25 @@ export class VoiceService extends Emitter {
     return true;
   }
 
-  /** Há fala tocando ou na fila. */
+  /** Há fala tocando, pedida ao motor (ainda sem começar) ou na fila. */
   get busySpeaking() {
-    return !!this.speaking || !!this._q?.length;
+    return !!this.speaking || !!this._pendingU || !!this._q?.length;
+  }
+
+  /**
+   * Destrava a fala quando o motor de voz não avisou o fim (acontece em centrais multimídia:
+   * motor lento, foco de áudio, fala descartada). Sem isso o Bolt ficava mudo e surdo até reabrir.
+   */
+  #unstick(why) {
+    this._uTok = (this._uTok || 0) + 1;
+    this._extTok = (this._extTok || 0) + 1;
+    this._pendingU = false;
+    this._u = null;
+    this._q = [];
+    try { this.extSpeaker?.stop?.(); } catch { /* ignora */ }
+    try { this.env.speechSynthesis?.cancel(); } catch { /* ignora */ }
+    if (this.speaking) { this.speaking = false; this.emit('speaking', false); }
+    this.emit('unstuck', why);
   }
 
   #drain() {
@@ -227,47 +248,65 @@ export class VoiceService extends Emitter {
       u.pitch = Math.min(2, Math.max(0.1, Number(this.getSetting('assistant.pitch', 1)) || 1));
       u.volume = Math.min(1, Math.max(0, Number(this.getSetting('assistant.volume', 1))));
     }
+    // Cada fala tem o seu número: avisos atrasados de uma fala antiga (comum no motor de voz das
+    // centrais, que é lento) não mexem no estado da fala atual nem cortam a frase que está tocando.
+    const tok = (this._uTok = (this._uTok || 0) + 1);
+    const mine = () => tok === this._uTok;
     let started = false;
     let finished = false;
+    let maxT = null;
+    const estMs = Math.max(4000, String(text).length * 110 / Math.max(0.3, u.rate || 1));
     u.onstart = () => {
+      if (!mine() || finished) return;
       started = true;
+      this._pendingU = false;
       this.lastError = null;
       this.speaking = true;
       this.emit('speaking', true);
+      // começou e nunca avisou o fim: depois do tempo da frase com folga, considera terminada
+      clearTimeout(maxT);
+      maxT = setTimeout(() => { if (!finished && mine()) { this.emit('ttserror', 'sem-fim'); if (end()) this.#drain(); } }, estMs + 8000);
     };
+    /** Devolve true quando esta ainda era a fala atual (então quem chamou segue a fila). */
     const end = () => {
-      if (finished) return;
+      if (finished) return false;
       finished = true;
       clearTimeout(watchdog);
+      clearTimeout(maxT);
+      if (!mine()) return false;
       this._u = null;
+      this._pendingU = false;
       this.speaking = false;
       this.emit('speaking', false);
       // entre uma frase e outra da mesma resposta o microfone continua pausado (sem reiniciar à toa)
       if (!this._q?.length) this.#resume();
+      return true;
     };
-    u.onend = () => { const was = finished; end(); if (!was) this.#drain(); };
+    u.onend = () => { if (end()) this.#drain(); };
     u.onerror = (e) => {
       const err = e && e.error;
-      if (err === 'interrupted' || err === 'canceled') return end();
+      if (err === 'interrupted' || err === 'canceled') { end(); return; }
+      if (!end()) return;
       this.lastError = err || 'erro';
       this.emit('ttserror', this.lastError);
-      end();
       // 1ª falha: tenta de novo sem voz, tom e velocidade personalizados
-      if (!plain) setTimeout(() => this.speak(text, { interrupt: true, plain: true, keepQueue: true }), 150);
+      if (!plain) { this._pendingU = true; setTimeout(() => { this._pendingU = false; this.speak(text, { interrupt: false, plain: true, keepQueue: true }); }, 150); }
       else this.#drain();
     };
-    // se nada começar em 3s, o motor de voz travou: reinicia e tenta de forma simples
+    // se nada começar a tempo, o motor de voz travou: tenta de forma simples (o motor das
+    // centrais demora mais para a primeira frase, por isso 4,5 s)
     const watchdog = setTimeout(() => {
-      if (started || finished) return;
+      if (started || finished || !mine()) return;
       try { synth.cancel(); } catch { /* ignora */ }
       end();
       if (!plain) this.speak(text, { interrupt: false, plain: true, keepQueue: true });
       else { this.lastError = 'sem-som'; this.emit('ttserror', this.lastError); this.#drain(); }
-    }, 3000);
+    }, 4500);
     this._u = u; // mantém a referência até o fim (o navegador pode descartar a fala antes)
+    this._pendingU = true;
     this.#pause();
     clearTimeout(this._resumeT);
-    this._resumeT = setTimeout(() => this.#resume(), Math.max(4000, String(text).length * 110 / Math.max(0.3, u.rate || 1)) + 3000);
+    this._resumeT = setTimeout(() => this.#resume(), estMs + 3000);
     // pequena pausa depois do cancel evita que o Android descarte a nova fala
     if (interrupt && busy) setTimeout(() => synth.speak(u), 90);
     else synth.speak(u);
@@ -284,8 +323,17 @@ export class VoiceService extends Emitter {
     this.emit('speaking', true);
     this.#pause();
     clearTimeout(this._resumeT);
-    const done = () => {
+    // a voz do Gemini também não pode prender a fila: passou muito do tempo da frase, segue
+    const capT = setTimeout(() => {
       if (tok !== this._extTok) return;
+      this.emit('ttserror', 'voz-gemini-travou');
+      try { this.extSpeaker.stop(); } catch { /* ignora */ }
+      done();
+    }, Math.max(8000, String(text).length * 120) + 10000);
+    const done = () => {
+      clearTimeout(capT);
+      if (tok !== this._extTok) return;
+      this._extTok++;
       this.speaking = false;
       this.emit('speaking', false);
       if (this._q?.length) this.#drain();
@@ -294,7 +342,9 @@ export class VoiceService extends Emitter {
     Promise.resolve()
       .then(() => this.extSpeaker.say(String(text).slice(0, 900)))
       .then(done, (err) => {
+        clearTimeout(capT);
         if (tok !== this._extTok) return;
+        this._extTok++;
         this.lastError = err?.message || 'voz-gemini';
         this.speaking = false;
         this.emit('speaking', false);
@@ -306,6 +356,9 @@ export class VoiceService extends Emitter {
 
   cancelSpeech() {
     this._q = [];
+    this._pendingU = false;
+    this._uTok = (this._uTok || 0) + 1;
+    this._u = null;
     this._extTok = (this._extTok || 0) + 1;
     try { this.extSpeaker?.stop?.(); } catch { /* ignora */ }
     this.env.speechSynthesis?.cancel();

@@ -332,15 +332,32 @@ export class Assistant extends Emitter {
     this.busy = true;
     this.#setTransient('thinking');
     const ctx = this.getContext();
+    // trava de segurança: nenhuma pergunta fica "pensando" para sempre (multimídia lenta, rede caindo)
+    const guard = setTimeout(() => {
+      if (this._session !== session) return;
+      this.#cancelSession('timeout');
+      this.busy = false;
+      this.voice.hold?.(false);
+      this.#setTransient(null);
+    }, 70000);
     let reply;
     try {
       reply = await this.#answer(q, ctx, session);
     } finally {
+      clearTimeout(guard);
       if (this._session === session) { this.busy = false; this._session = null; }
       // deu erro antes de responder: não deixa o microfone preso
       if (!reply && !session.canceled) this.voice.hold?.(false);
     }
-    if (session.canceled) return null;
+    if (session.canceled) {
+      if (session.why === 'timeout') {
+        const t = 'Demorei demais para responder. Pode repetir?';
+        this.#push('assistant', t, { local: true });
+        await this.#persist();
+        this.#speak(t);
+      }
+      return null;
+    }
     this.#push('assistant', reply.text, { local: !!reply.local, provider: reply.provider });
     this.#setTransient(null);
     await this.#persist();
@@ -363,6 +380,7 @@ export class Assistant extends Emitter {
     if (!s) return;
     if (why === 'stop') this.voice.hold?.(false);
     s.canceled = true;
+    s.why = why;
     try { s.ctl.abort(); } catch { /* ignora */ }
     s.speaker?.cancel();
     this._session = null;

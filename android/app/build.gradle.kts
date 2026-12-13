@@ -24,8 +24,8 @@ android {
         applicationId = "br.com.almadocarro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 56
-        versionName = "2.6.7"
+        versionCode = 57
+        versionName = "2.6.8"
     }
 
     signingConfigs {

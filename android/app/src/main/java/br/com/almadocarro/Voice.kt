@@ -452,6 +452,20 @@ class NativeStt(private val ctx: Context) {
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
             if (onDevice) putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
         }
+        // Vigia: na central o reconhecedor às vezes fica "ouvindo" para sempre sem entregar nada
+        // (visto: 46 s). Passou de 15 s sem resultado, descarta este reconhecedor e devolve o
+        // controle ao painel, que abre uma escuta nova.
+        Alma.main.postDelayed({
+            if (activeId == id) {
+                try { rec?.cancel() } catch (_: Throwable) { }
+                destroy()
+                lastCancelAt = SystemClock.uptimeMillis()
+                activeId = null
+                Alma.js("window.__almaNative&&__almaNative.diag&&__almaNative.diag('escuta travada (15 s sem resultado): reconhecedor recriado')")
+                ev(id, "error", "no-speech")
+                ev(id, "end")
+            }
+        }, 15000)
         // O som de "comecei a ouvir" do Android toca agora: abafa só esse instante.
         Alma.beep.muteFor(900)
         try {

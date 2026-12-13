@@ -65,7 +65,14 @@ export class Assistant extends Emitter {
     voice.on('wake', ({ command }) => {
       if (!command && this.enabled) {
         voice.arm(10000);
-        this.say(this.#ackLine(), { auto: false });
+        if (voice.convo) {
+          // Conversa ligada: o microfone já está aberto e qualquer frase vale. Responder "Pode falar"
+          // em voz fechava o microfone durante a fala — na multimídia (voz lenta para sair) a pergunta
+          // dita logo em seguida se perdia. Agora o aviso é só na tela e o microfone segue ouvindo.
+          this.#push('assistant', this.#ackLine(), { local: true, auto: true, soul: true });
+          this.#pulse(1200);
+          voice.emit?.('diag', 'chamado: aviso só na tela, microfone continua aberto');
+        } else this.say(this.#ackLine(), { auto: false });
       }
     });
     voice.on('listening', (on) => this.#setTransient(on ? 'listening' : this.busy ? 'thinking' : voice.speaking ? 'speaking' : null));

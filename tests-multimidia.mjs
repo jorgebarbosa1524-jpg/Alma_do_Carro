@@ -112,5 +112,24 @@ const frases = ['Bom dia, Jorge.', 'O motor está a noventa graus.', 'A bateria 
   ok(heard.includes('Depois fala normal.'), 'voz do Gemini travada: a fala seguinte sai');
 }
 
+
+// 5) "Bolt" sozinho e a pergunta depois, com a multimídia lenta (fala de 4 s + microfone que leva 2 s para abrir)
+{
+  const { env } = headUnitEnv({ startDelay: 1500 });
+  const recs = [];
+  env.SpeechRecognition = function () { recs.push(this); this.start = () => setTimeout(() => this.onstart?.(), 2000); this.abort = () => setTimeout(() => this.onend?.(), 10); this.stop = this.abort; };
+  const v = new VoiceService({ getSetting: (p, d) => d, env });
+  const got = [];
+  v.on('result', (r) => got.push(r.text));
+  v.continuous = true; v.wantListening = true; v.convo = false;
+  v.arm(10000);
+  v.speak('Presente, Jorge. Pode falar.');   // fecha o microfone enquanto fala
+  run(12000);                                // fala (~4 s), folga, microfone abre (~7 s) e a pergunta chega aos 12 s
+  const rec = recs[recs.length - 1];
+  const res = Object.assign([{ transcript: 'qual a temperatura do motor' }], { isFinal: true });
+  rec.onresult({ resultIndex: 0, results: [res] });
+  ok(got.includes('qual a temperatura do motor'), 'chamado na multimídia: a pergunta depois do "Pode falar" é aceita (' + JSON.stringify(got) + ')');
+}
+
 console.log(fails ? `\n${fails} falha(s)` : '\ntodos os testes da multimídia passaram');
 process.exit(fails ? 1 : 0);

@@ -99,6 +99,11 @@ export class VoiceService extends Emitter {
   /** Depois de ouvir só o nome ("Bolt"), a próxima frase vira pergunta mesmo sem repetir o nome. */
   arm(ms = 10000) {
     this.armedUntil = Date.now() + ms;
+    // A janela de "pode falar" só começa a contar quando o microfone abrir de novo (depois do
+    // "Presente, pode falar"). Na multimídia a fala e a volta do microfone levam vários segundos e a
+    // pergunta chegava com a janela já fechada — era descartada como "fala sem o nome".
+    this._armMs = ms;
+    this._armWaitMic = true;
   }
 
   /** Para de ouvir enquanto fala (para não escutar a própria voz) e volta logo depois. */
@@ -444,6 +449,11 @@ export class VoiceService extends Emitter {
     this.rec = rec;
     const t0 = Date.now();
     rec.onstart = () => {
+      if (this._armWaitMic && this.armedUntil > 0) {
+        this._armWaitMic = false;
+        this.armedUntil = Math.max(this.armedUntil, Date.now() + (this._armMs || 10000));
+        this.#diag('pode falar: ouvindo a pergunta por ' + Math.round((this._armMs || 10000) / 1000) + ' s');
+      }
       this.#diag('escuta pronta em ' + (Date.now() - t0) + ' ms' + (this.convo ? ' (conversa)' : this.continuous ? ' (pelo nome)' : ''));
       this.listening = true;
       this.emit('listening', true);
@@ -469,6 +479,8 @@ export class VoiceService extends Emitter {
         if (this.continuous) {
           const wake = this.getSetting('assistant.name', 'Bolt');
           if (!res.isFinal) {
+            // Ainda falando a pergunta: a janela não fecha no meio da frase
+            if (this.armedUntil > Date.now() && String(text).trim()) this.armedUntil = Math.max(this.armedUntil, Date.now() + 4000);
             // Resposta imediata: se o que se ouviu até agora é só o nome (ou "Bolt, tá na escuta?")
             // e a hipótese parou de mudar, o assistente responde sem esperar o fim da frase.
             const partial = extractAfterWake(text, wake);
@@ -486,6 +498,7 @@ export class VoiceService extends Emitter {
           }
           if (Date.now() < this.armedUntil && String(text).trim()) {
             this.armedUntil = 0;
+            this._armWaitMic = false;
             this.earlyWake = false;
             this.#emitResult({ text: String(text).trim(), final: true, viaWake: true });
             continue;

@@ -162,8 +162,12 @@ export class VoiceService extends Emitter {
     return w.length <= 2 ? hit === w.length && now - recent[recent.length - 1].at < 6000 : hit / w.length >= 0.6;
   }
 
+  /** Linha do diagnóstico de voz (só aparece com o diagnóstico ligado nas configurações). */
+  #diag(msg) { this.emit('diag', msg); }
+
   #emitResult(r) {
-    if (r?.final && this.isEcho(r.text)) { this.emit('echo', r.text); return; }
+    if (r?.final && this.isEcho(r.text)) { this.#diag('ignorado (eco da própria voz): "' + r.text + '"'); this.emit('echo', r.text); return; }
+    if (r?.final) this.#diag('entendi: "' + r.text + '"');
     this.emit('result', r);
   }
 
@@ -417,7 +421,8 @@ export class VoiceService extends Emitter {
 
   #emitWake(transcript) {
     // o próprio Bolt falando "Bolt" no alto-falante não conta como chamado
-    if (this.busySpeaking || this.isEcho(transcript)) return;
+    if (this.busySpeaking || this.isEcho(transcript)) { this.#diag('chamado ignorado (' + (this.busySpeaking ? 'ainda falando' : 'eco') + '): "' + transcript + '"'); return; }
+    this.#diag('chamado: "' + transcript + '"');
     const now = Date.now();
     if (now - this.lastWakeAt < 1500) return;
     this.lastWakeAt = now;
@@ -437,7 +442,9 @@ export class VoiceService extends Emitter {
     rec.continuous = this.continuous;
     rec.maxAlternatives = 1;
     this.rec = rec;
+    const t0 = Date.now();
     rec.onstart = () => {
+      this.#diag('escuta pronta em ' + (Date.now() - t0) + ' ms' + (this.convo ? ' (conversa)' : this.continuous ? ' (pelo nome)' : ''));
       this.listening = true;
       this.emit('listening', true);
     };
@@ -484,7 +491,7 @@ export class VoiceService extends Emitter {
             continue;
           }
           const cmd = extractAfterWake(text, wake);
-          if (cmd === null) { this.earlyWake = false; continue; }
+          if (cmd === null) { this.#diag('ouvi sem o nome "' + wake + '": "' + text + '"'); this.earlyWake = false; continue; }
           if (isBareWake(cmd)) {
             if (!this.earlyWake) this.#emitWake(text);
             this.earlyWake = false;
@@ -510,6 +517,7 @@ export class VoiceService extends Emitter {
         aborted: '',
       };
       const message = map[ev.error] ?? `Erro de voz: ${ev.error}`;
+      this.#diag('erro da escuta: ' + ev.error + ' (' + (Date.now() - t0) + ' ms)');
       if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(ev.error)) {
         this.wantListening = false;
         if (this.convo) { this.convo = false; clearTimeout(this.convoTimer); this.emit('convo', false); }

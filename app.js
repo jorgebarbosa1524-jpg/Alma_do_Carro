@@ -108,6 +108,12 @@ async function boot() {
   const alerts = new AlertEngine({ engine, getVehicle, getSetting });
   const ai = new AiService({ getSetting });
   const voice = new VoiceService({ getSetting });
+  // Diagnóstico de voz (Configurações → Assistente): mostra cada passo da escuta na tela, para testes.
+  const syncVoiceDiag = () => { try { window.__almaDiagOn = !!settings.get('debug.voiceDiag', false); } catch { /* ignora */ } };
+  syncVoiceDiag();
+  settings.on('change', (p) => { if (String(p || '').startsWith('debug')) syncVoiceDiag(); });
+  voice.on('diag', (m) => { try { window.__almaNative?.diag?.(m); } catch { /* ignora */ } });
+  voice.on('ttserror', (e) => { try { window.__almaNative?.diag?.('erro da fala: ' + e); } catch { /* ignora */ } });
 
   const tickers = new Set();
   let odoCache = null;

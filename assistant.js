@@ -240,7 +240,7 @@ export class Assistant extends Emitter {
     }
     // Fala incidental pela voz enquanto ele ainda pensa (uma ou duas palavras soltas, ruído, rádio):
     // ignora em vez de derrubar a resposta que está chegando.
-    if (via === 'voice' && this._session && wordCount(q) < 3 && !matchCommand(q)) return null;
+    if (via === 'voice' && this._session && wordCount(q) < 3 && !matchCommand(q)) { this.voice.emit?.('diag', 'ignorado (ainda pensando): "' + q + '"'); return null; }
     this.#push('user', q, { via });
     const cmd = matchCommand(q);
     if (cmd) {
@@ -340,9 +340,12 @@ export class Assistant extends Emitter {
       this.voice.hold?.(false);
       this.#setTransient(null);
     }, 70000);
+    const tAsk = Date.now();
+    this.voice.emit?.('diag', 'pensando: "' + q + '"');
     let reply;
     try {
       reply = await this.#answer(q, ctx, session);
+      this.voice.emit?.('diag', session.canceled ? 'pergunta cancelada (' + (session.why || '?') + ')' : (reply?.text ? 'resposta em ' + (Date.now() - tAsk) + ' ms' : 'sem resposta (' + (Date.now() - tAsk) + ' ms)'));
     } finally {
       clearTimeout(guard);
       if (this._session === session) { this.busy = false; this._session = null; }

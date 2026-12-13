@@ -50,11 +50,11 @@
       var last = diagHist[diagHist.length - 1];
       if (last && last.indexOf('no-speech') >= 0 && msg.indexOf('no-speech') >= 0) diagHist.pop();
       diagHist.push(hh + ' ' + msg);
-      while (diagHist.length > 7) diagHist.shift();
+      while (diagHist.length > 9) diagHist.shift();
       diagEl.textContent = '[voz ' + (info.version || '') + '] escuta: ' + (info.escuta || '?') + ' | fala: ' + (info.fala || '?') + '\n' + diagHist.join('\n');
       diagEl.style.display = 'block';
       clearTimeout(diagT);
-      diagT = setTimeout(function () { diagEl.style.display = 'none'; }, 20000);
+      diagT = setTimeout(function () { diagEl.style.display = 'none'; }, 60000);
     } catch (e) { /* ignora */ }
   };
 

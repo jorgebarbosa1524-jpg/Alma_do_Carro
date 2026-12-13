@@ -376,6 +376,7 @@ class NativeStt(private val ctx: Context) {
         // tocando e sem conversa em andamento, a escuta pelo nome espera a música parar; para falar
         // com a música tocando, toque no botão do Bolt (isso abre uma conversa e libera a escuta).
         if (continuous && !Alma.focus.active && !Alma.tts.speakingNow && musicPlaying()) {
+            Alma.js("window.__almaNative&&__almaNative.diag&&__almaNative.diag('escuta pelo nome em espera: o aparelho diz que há mídia tocando')")
             Alma.main.postDelayed({ ev(id, "end") }, 3000)
             return
         }

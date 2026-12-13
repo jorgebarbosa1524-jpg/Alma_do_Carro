@@ -317,14 +317,44 @@ class NativeStt(private val ctx: Context) {
     private var activeWake = "Bolt"
     private var retriedFor: String? = null
 
-    /** Serviço de reconhecimento do Google (o mesmo do Chrome). No Xiaomi o padrão costuma ser outro. */
-    private fun googleRecognizer(): android.content.ComponentName? = try {
+    /**
+     * Reconhecedores a tentar, em ordem. Em centrais multimídia o app Google às vezes responde
+     * "idioma não suportado" (erro 12/13) para pt-BR e a escuta caía em laço (bip, bip, bip).
+     * Nesse erro o Bolt passa para o próximo e guarda o que funcionou.
+     *   GQSB  = app Google;  TTS = "Speech Recognition & Synthesis" do Google;
+     *   PADRAO = o reconhecedor padrão do aparelho;  GQSB_SEM = app Google sem forçar idioma
+     *   (usa o idioma do aparelho, que já é português).
+     */
+    private val cands = listOf("GQSB", "TTS", "PADRAO", "GQSB_SEM")
+    private val sttPrefs = ctx.getSharedPreferences("alma_stt", Context.MODE_PRIVATE)
+    private var cand = sttPrefs.getInt("cand", 0).coerceIn(0, 3)
+    private val langTries = HashMap<String, Int>()
+    private val clientTries = HashMap<String, Int>()
+    private var lastCancelAt = 0L
+
+    private fun service(pkg: String): android.content.ComponentName? = try {
         val services = ctx.packageManager.queryIntentServices(Intent(android.speech.RecognitionService.SERVICE_INTERFACE), 0)
-        val prefer = listOf("com.google.android.googlequicksearchbox", "com.google.android.tts", "com.google.android.as")
-        prefer.firstNotNullOfOrNull { pkg -> services.firstOrNull { it.serviceInfo.packageName == pkg } }
+        services.firstOrNull { it.serviceInfo.packageName == pkg }
             ?.let { android.content.ComponentName(it.serviceInfo.packageName, it.serviceInfo.name) }
     } catch (_: Throwable) {
         null
+    }
+
+    private fun candComponent(c: String): android.content.ComponentName? = when (c) {
+        "GQSB", "GQSB_SEM" -> service("com.google.android.googlequicksearchbox")
+        "TTS" -> service("com.google.android.tts")
+        else -> null
+    }
+
+    /** O candidato existe neste aparelho? (o "padrão" sempre existe) */
+    private fun candAvailable(c: String) = c == "PADRAO" || candComponent(c) != null
+
+    private fun nextCand(): Boolean {
+        for (step in 1 until cands.size) {
+            val n = (cand + step) % cands.size
+            if (candAvailable(cands[n])) { cand = n; sttPrefs.edit().putInt("cand", n).apply(); return true }
+        }
+        return false
     }
 
     private fun musicPlaying(): Boolean = try { audio.isMusicActive } catch (_: Throwable) { false }
@@ -339,10 +369,12 @@ class NativeStt(private val ctx: Context) {
 
     private fun recognizer(): SpeechRecognizer {
         rec?.let { return it }
-        val g = if (onDevice) null else googleRecognizer()
+        if (!onDevice && !candAvailable(cands[cand])) nextCand()
+        val c = cands[cand]
+        val g = if (onDevice) null else candComponent(c)
         engineName = when {
             onDevice -> "no aparelho"
-            g != null -> g.packageName
+            g != null -> g.packageName + (if (c == "GQSB_SEM") " (idioma do aparelho)" else "")
             else -> "padrão do celular"
         }
         val r = if (onDevice && Build.VERSION.SDK_INT >= 33) SpeechRecognizer.createOnDeviceSpeechRecognizer(ctx)
@@ -388,13 +420,16 @@ class NativeStt(private val ctx: Context) {
         }
         activeId?.let { old ->
             try { rec?.cancel() } catch (_: Throwable) { }
+            lastCancelAt = SystemClock.uptimeMillis()
             ev(old, "end")
         }
         activeId = id
         activeLang = lang.ifBlank { "pt-BR" }
         activePartial = partial
         activeWake = wake.ifBlank { "Bolt" }
-        begin(id)
+        // logo depois de um cancelamento o reconhecedor da central ainda está ocupado (erro 5/8): dá uma folga
+        val wait = 350L - (SystemClock.uptimeMillis() - lastCancelAt)
+        if (wait > 0) Alma.main.postDelayed({ if (activeId == id) begin(id) }, wait) else begin(id)
     }
 
     private fun begin(id: String) {
@@ -405,8 +440,10 @@ class NativeStt(private val ctx: Context) {
         r.setRecognitionListener(Listener(id))
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, activeLang)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, activeLang)
+            if (onDevice || cands[cand] != "GQSB_SEM") {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, activeLang)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, activeLang)
+            }
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, activePartial)
             // Pede várias interpretações: o painel escolhe a que tem o nome do assistente.
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
@@ -434,6 +471,7 @@ class NativeStt(private val ctx: Context) {
     fun abort(id: String) {
         if (activeId != id) { ev(id, "end"); return }
         try { rec?.cancel() } catch (_: Throwable) { }
+        lastCancelAt = SystemClock.uptimeMillis()
         activeId = null
         ev(id, "end")
     }
@@ -477,12 +515,38 @@ class NativeStt(private val ctx: Context) {
                 Alma.main.postDelayed({ if (activeId == id) begin(id) }, 120)
                 return
             }
+            // "Idioma não suportado/indisponível" (12/13): troca de reconhecedor e tenta de novo na hora,
+            // sem devolver erro ao painel (era o laço de bips na multimídia).
+            if (!onDevice && (error == 12 || error == 13)) {
+                val n = (langTries[id] ?: 0) + 1
+                langTries[id] = n
+                val from = engineName
+                if (n < cands.size && nextCand()) {
+                    destroy()
+                    Alma.js("window.__almaNative&&__almaNative.diag&&__almaNative.diag(${q("idioma recusado ($error) por $from: trocando de reconhecedor")})")
+                    Alma.main.postDelayed({ if (activeId == id) begin(id) }, 250)
+                    return
+                }
+            }
+            // Erro do cliente (5) / ocupado (8): na central lenta acontece quando a escuta nova é pedida
+            // logo depois de outra ser cancelada. Recria o reconhecedor e tenta de novo uma vez, com folga.
+            if (error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
+                val n = (clientTries[id] ?: 0) + 1
+                clientTries[id] = n
+                if (n <= 1) {
+                    destroy()
+                    Alma.js("window.__almaNative&&__almaNative.diag&&__almaNative.diag(${q("escuta recusada ($error): recriando e tentando de novo")})")
+                    Alma.main.postDelayed({ if (activeId == id) begin(id) }, 600)
+                    return
+                }
+            }
             if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_CLIENT || error == 11) destroy()
             val code = when (error) {
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "no-speech"
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "not-allowed"
                 SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER, 11 -> "network"
                 SpeechRecognizer.ERROR_AUDIO -> "audio-capture"
+                12, 13 -> "language-not-supported"
                 else -> "aborted"
             }
             activeId = null

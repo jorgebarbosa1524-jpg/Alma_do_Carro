@@ -528,6 +528,7 @@ export class VoiceService extends Emitter {
         'audio-capture': 'Nenhum microfone disponível.',
         network: 'O reconhecimento de voz precisa de internet neste navegador.',
         aborted: '',
+        'language-not-supported': '',
       };
       const message = map[ev.error] ?? `Erro de voz: ${ev.error}`;
       this.#diag('erro da escuta: ' + ev.error + ' (' + (Date.now() - t0) + ' ms)');

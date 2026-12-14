@@ -325,9 +325,16 @@ class NativeStt(private val ctx: Context) {
      *   PADRAO = o reconhecedor padrão do aparelho;  GQSB_SEM = app Google sem forçar idioma
      *   (usa o idioma do aparelho, que já é português).
      */
-    private val cands = listOf("GQSB", "TTS", "PADRAO", "GQSB_SEM")
+    // Ordem: app Google; app Google sem forçar idioma; serviço de fala do Google; reconhecedor de
+    // fábrica da central (o pior: na multimídia do Jeep só dava erro de rede).
+    private val cands = listOf("GQSB", "GQSB_SEM", "TTS", "PADRAO")
     private val sttPrefs = ctx.getSharedPreferences("alma_stt", Context.MODE_PRIVATE)
-    private var cand = sttPrefs.getInt("cand", 0).coerceIn(0, 3)
+    // Guarda só o reconhecedor que DE FATO entendeu uma fala ("good"). A troca feita por causa de um
+    // erro vale só até ele dar certo ou falhar — antes a troca ficava gravada para sempre e o Bolt
+    // ficou preso no reconhecedor de fábrica, que só dava erro de rede.
+    private var good = sttPrefs.getInt("good", 0).coerceIn(0, 3)
+    private var cand = good
+    private var netStreak = 0
     private val langTries = HashMap<String, Int>()
     private val clientTries = HashMap<String, Int>()
     private var lastCancelAt = 0L
@@ -352,7 +359,7 @@ class NativeStt(private val ctx: Context) {
     private fun nextCand(): Boolean {
         for (step in 1 until cands.size) {
             val n = (cand + step) % cands.size
-            if (candAvailable(cands[n])) { cand = n; sttPrefs.edit().putInt("cand", n).apply(); return true }
+            if (candAvailable(cands[n])) { cand = n; return true }
         }
         return false
     }
@@ -513,6 +520,10 @@ class NativeStt(private val ctx: Context) {
             Alma.beep.muteFor(400)
             if (!mine()) return
             val all = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty().map { it.trim() }.filter { it.isNotEmpty() }
+            if (all.isNotEmpty()) {
+                netStreak = 0
+                if (!onDevice && cand != good) { good = cand; sttPrefs.edit().putInt("good", cand).apply() }
+            }
             if (all.isNotEmpty()) ev(id, "result", all.first(), true, all) else ev(id, "error", "no-speech")
             activeId = null
             ev(id, "end")
@@ -540,6 +551,18 @@ class NativeStt(private val ctx: Context) {
                     Alma.js("window.__almaNative&&__almaNative.diag&&__almaNative.diag(${q("idioma recusado ($error) por $from: trocando de reconhecedor")})")
                     Alma.main.postDelayed({ if (activeId == id) begin(id) }, 250)
                     return
+                }
+            }
+            // Erro de rede num reconhecedor reserva: ele não serve aqui — volta ao que já funcionou.
+            // No próprio reconhecedor bom, 3 erros de rede seguidos: experimenta o próximo (sem gravar).
+            val netErr = error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT || error == SpeechRecognizer.ERROR_SERVER || error == 11
+            if (!onDevice && netErr) {
+                netStreak++
+                val from = engineName
+                val switched = if (cand != good && candAvailable(cands[good])) { cand = good; true } else if (netStreak >= 3 && nextCand()) { netStreak = 0; true } else false
+                if (switched) {
+                    destroy()
+                    Alma.js("window.__almaNative&&__almaNative.diag&&__almaNative.diag(${q("erro de rede ($error) em $from: trocando de reconhecedor")})")
                 }
             }
             // Erro do cliente (5) / ocupado (8): na central lenta acontece quando a escuta nova é pedida

@@ -131,5 +131,30 @@ const frases = ['Bom dia, Jorge.', 'O motor está a noventa graus.', 'A bateria 
   ok(got.includes('qual a temperatura do motor'), 'chamado na multimídia: a pergunta depois do "Pode falar" é aceita (' + JSON.stringify(got) + ')');
 }
 
+// 6) Sem internet: a escuta não fica apitando sem parar — espera cada vez mais e avisa uma vez
+{
+  const { env } = headUnitEnv({ startDelay: 300 });
+  const starts = [];
+  let online = false;
+  env.SpeechRecognition = function () {
+    this.start = () => { starts.push(now); setTimeout(() => { this.onstart?.(); setTimeout(() => {
+      if (online) { this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: 'oi' }], { isFinal: true })] }); }
+      else this.onerror?.({ error: 'network' });
+      this.onend?.(); }, 200); }, 50); };
+    this.abort = () => setTimeout(() => this.onend?.(), 10); this.stop = this.abort;
+  };
+  const v = new VoiceService({ getSetting: (p, d) => d, env });
+  const msgs = [];
+  v.on('error', (e) => msgs.push(e.message));
+  v.setConvo(true);
+  run(45000);
+  ok(starts.length <= 8, 'sem internet: em 45 s tenta poucas vezes, não sem parar (' + starts.length + ')');
+  ok(msgs.filter(Boolean).length === 1, 'sem internet: avisa uma vez só (' + JSON.stringify(msgs) + ')');
+  ok(v.convo === true, 'sem internet: a conversa não desliga sozinha');
+  online = true;
+  run(14000);
+  ok(v._netFails === 0, 'internet voltou: volta a ouvir normalmente');
+}
+
 console.log(fails ? `\n${fails} falha(s)` : '\ntodos os testes da multimídia passaram');
 process.exit(fails ? 1 : 0);

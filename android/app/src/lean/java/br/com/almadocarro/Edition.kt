@@ -35,7 +35,10 @@ object Edition {
     @Volatile private var closed = false
     @Volatile private var readyCb: (() -> Unit)? = null
 
-    fun initCar(application: Application) {}
+    fun initCar(application: Application) { AutoOpen.watchScreen(application) }
+    fun autoOpen(): Boolean = AutoOpen.enabled(Alma.app)
+    fun setAutoOpen(on: Boolean) = AutoOpen.set(Alma.app, on)
+    fun canAutoOpen(): Boolean = AutoOpen.canOpen(Alma.app)
     fun createChannels(application: Application) {}
     fun carNotify(title: String, text: String, critical: Boolean) {}
 

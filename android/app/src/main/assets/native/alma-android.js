@@ -299,6 +299,10 @@
     aa: EDITION !== 'completa' ? undefined : function (on) { try { if (on === undefined) return !!A.aaEnabled(); A.setAaEnabled(!!on); return !!on; } catch (e) { return false; } },
     edition: EDITION,
     openInternet: function () { try { A.openInternet(); } catch (e) { /* ignora */ } },
+    // Abrir o Bolt sozinho quando a central liga (Jeep e EcoSport)
+    autoOpen: EDITION === 'completa' ? undefined : function (on) { try { if (on === undefined) return !!A.autoOpen(); A.setAutoOpen(!!on); return !!on; } catch (e) { return false; } },
+    canAutoOpen: function () { try { return !!A.canAutoOpen(); } catch (e) { return false; } },
+    askOverlay: function () { try { A.askOverlay(); } catch (e) { /* ignora */ } },
     hasInternet: function () { try { return !!A.hasInternet(); } catch (e) { return true; } },
     quit: function () { try { A.quitApp(); } catch (e) { /* ignora */ } },
     stopPcm: function () { try { A.stopPcm(); } catch (e) { /* ignora */ } },
@@ -447,6 +451,7 @@
     };
     // Abriu o Bolt: volta a procurar na hora (sem precisar ir nas configurações).
     N.appOpened = function () {
+      try { window.dispatchEvent(new Event('bolt:opened')); } catch (e) { /* ignora */ }
       if (hold) { hold = false; manualOff = false; }
       fails = 0; nextAt = Math.min(nextAt, Date.now() + 500);
     };

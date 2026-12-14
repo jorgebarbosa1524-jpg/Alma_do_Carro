@@ -476,12 +476,14 @@ export class Assistant extends Emitter {
             speaker.push(clean);
           },
         });
+        this.#aiDiag(null);
         const { emotion, text } = splitEmotion(res.reply);
         if (emotion) this.feel(emotion, 10000);
         else if (tag.emotion) this.feel(tag.emotion, 10000);
         return { text, local: false, provider: res.provider, emotion: emotion || tag.emotion };
       } catch (err) {
         if (session?.canceled || err?.code === 'CANCELED') return { text: '', local: true, canceled: true };
+        this.#aiDiag(err);
         // já falou parte da resposta: termina o que chegou, sem emendar resposta local
         if (speaker?.started) return { text: `${speaker.text.trim()}…`, local: false, provider: 'Claude' };
         const local = this.#local(q, ctx, soul, sc);
@@ -491,6 +493,17 @@ export class Assistant extends Emitter {
       }
     }
     return this.#local(q, ctx, soul, sc);
+  }
+
+  /** Diagnóstico de voz: quanto foi enviado à inteligência, quanto ela demorou e, se falhou, por quê. */
+  #aiDiag(err) {
+    try {
+      const st = this.ai.lastStats || {};
+      const kb = st.bytes ? (st.bytes / 1024).toFixed(1) + ' KB enviados' : '';
+      const parts = [kb, st.server != null ? 'servidor em ' + st.server + ' ms' : '', st.first != null ? '1ª palavra em ' + st.first + ' ms' : '', st.rounds > 1 ? st.rounds + ' rodadas (ferramentas)' : '', st.stream === false ? 'sem streaming' : ''].filter(Boolean).join(', ');
+      const msg = err ? 'IA falhou (' + (err.code || '?') + '): ' + err.message + (st.detail ? ' [' + st.detail + ']' : '') + (parts ? ' — ' + parts : '') : 'IA: ' + (st.model || '') + ' — ' + parts;
+      this.voice.emit?.('diag', msg);
+    } catch { /* ignora */ }
   }
 
   #localIfKnown(q, ctx, soul, sc) {

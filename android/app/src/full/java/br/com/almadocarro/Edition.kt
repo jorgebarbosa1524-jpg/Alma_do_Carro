@@ -88,6 +88,11 @@ object Edition {
     /** O Bolt voltou para a tela (sem efeito nesta edição). */
     fun appOpened() {}
 
+    /** Abrir sozinho com a central: só nas edições Jeep e EcoSport. */
+    fun autoOpen(): Boolean = false
+    fun setAutoOpen(on: Boolean) {}
+    fun canAutoOpen(): Boolean = false
+
     fun aaEnabled(): Boolean = Alma.web.aaEnabled()
     fun setAaEnabled(on: Boolean) {
         Alma.app.getSharedPreferences("alma", 0).edit().putBoolean("aa_enabled", on).apply()

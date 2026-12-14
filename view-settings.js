@@ -54,6 +54,11 @@ export function mountSettings(root, ctx) {
       obdCard(),
       window.BoltNative ? card('Aparelho e conexões', { iconName: 'link' },
         row('Abrir o Wi-Fi quando estiver sem internet', 'Ao abrir o Bolt sem internet, mostra a tela de Wi-Fi para conectar no roteador do celular.', toggle(!!s.get('net.autoOpen', true), (v) => s.set('net.autoOpen', v))),
+        window.BoltNative.autoOpen ? row('Abrir o Bolt quando a central ligar', 'Para a multimídia: ao dar a partida (ou a tela acordar) o Bolt abre sozinho. Deixe desligado no celular.', toggle(!!window.BoltNative.autoOpen(), (v) => {
+          window.BoltNative.autoOpen(v);
+          if (v && !window.BoltNative.canAutoOpen?.()) { toast('Permita "Exibir sobre outros apps" para o Bolt poder abrir sozinho.', 'warn', 7000); window.BoltNative.askOverlay?.(); }
+        })) : null,
+        row('Saudação ao abrir', 'Ao abrir, o Bolt cumprimenta e pergunta para onde vamos.', toggle(!!s.get('assistant.greetOnOpen', true), (v) => s.set('assistant.greetOnOpen', v))),
         // Android Auto só existe na edição completa (Civic)
         window.BoltNative.aa ? row('Usar no Android Auto', 'Deixe desligado se o Bolt roda direto na multimídia ou no celular. Ligado, ele pode ir para a tela do Android Auto.', toggle(!!window.BoltNative.aa(), (v) => window.BoltNative.aa(v))) : null) : null,
       card('Mapa e avisos da via', { iconName: 'pin' },

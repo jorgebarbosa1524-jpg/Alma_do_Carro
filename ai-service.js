@@ -201,12 +201,21 @@ export class AiService extends Emitter {
     const actions = [];
     let spokenAny = false;
     const emitText = (t) => { if (!t) return; spokenAny = true; try { onText?.(t); } catch { /* ignora */ } };
+    // medição para o diagnóstico de voz: tamanho enviado e tempos de cada etapa
+    const st = { t0: Date.now(), bytes: 0, server: null, first: null, rounds: 0, model };
+    this.lastStats = st;
+    const emitText0 = emitText;
+    const emitTextT = (t) => { if (t && st.first == null) st.first = Date.now() - st.t0; emitText0(t); };
     try {
       for (let round = 0; round < 5; round++) {
+        st.rounds = round + 1;
         // prazo desta rodada: primeiro byte em firstMs, resposta completa em roundMs
         let roundTimer = setTimeout(() => ctl.abort(), firstMs);
         const armFull = () => { clearTimeout(roundTimer); roundTimer = setTimeout(() => ctl.abort(), roundMs); };
         let res;
+        const bodyStr = JSON.stringify({ model, max_tokens: maxTokens, system: sys, messages: convo, ...(toolDefs.length ? { tools: toolDefs } : {}), ...(stream ? { stream: true } : {}) });
+        st.bytes += bodyStr.length;
+        const tReq = Date.now();
         try {
           res = await this.fetch(CLAUDE_URL, {
             method: 'POST',
@@ -216,7 +225,7 @@ export class AiService extends Emitter {
               'anthropic-version': '2023-06-01',
               'anthropic-dangerous-direct-browser-access': 'true',
             },
-            body: JSON.stringify({ model, max_tokens: maxTokens, system: sys, messages: convo, ...(toolDefs.length ? { tools: toolDefs } : {}), ...(stream ? { stream: true } : {}) }),
+            body: bodyStr,
             signal: ctl.signal,
           });
         } catch (err) {
@@ -224,6 +233,7 @@ export class AiService extends Emitter {
           throw err;
         }
         armFull();
+        if (st.server == null) st.server = Date.now() - tReq;
         let body;
         try {
           if (!res.ok) {
@@ -244,10 +254,11 @@ export class AiService extends Emitter {
             throw new AiError('UPSTREAM', `O Claude retornou erro (HTTP ${res.status}).`);
           }
           const isStream = stream && res.body && typeof res.body.getReader === 'function' && /event-stream/.test(res.headers?.get?.('content-type') || '');
-          body = isStream ? await readClaudeStream(res.body, emitText) : await res.json().catch(() => ({}));
+          body = isStream ? await readClaudeStream(res.body, emitTextT) : await res.json().catch(() => ({}));
+          st.stream = isStream;
           if (!isStream) {
             const t = (body.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
-            if (body.stop_reason !== 'tool_use') emitText(t);
+            if (body.stop_reason !== 'tool_use') emitTextT(t);
           }
         } finally {
           clearTimeout(roundTimer);
@@ -285,6 +296,7 @@ export class AiService extends Emitter {
         if (signal?.aborted) throw new AiError('CANCELED', 'Pergunta substituída por outra.');
         throw new AiError('TIMEOUT', 'O Claude demorou demais para responder.');
       }
+      st.detail = String(err?.message || err || '').slice(0, 80);
       throw new AiError('NETWORK', 'Sem conexão com o Claude (confira a internet).');
     } finally {
       signal?.removeEventListener?.('abort', onOuter);

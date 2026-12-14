@@ -325,6 +325,43 @@ async function boot() {
     nb.openInternet();
   }, 12000);
 
+  // Voltou para o Bolt sem internet (a central nem sempre reconecta sozinha no roteador do celular):
+  // abre a tela de Wi-Fi de novo, no máximo a cada 2 minutos.
+  let lastWifiAsk = 0;
+  window.addEventListener('bolt:opened', () => setTimeout(() => {
+    const nb = window.BoltNative;
+    if (!nb?.hasInternet || !settings.get('net.autoOpen', true) || nb.hasInternet() || Date.now() - lastWifiAsk < 120000) return;
+    lastWifiAsk = Date.now();
+    toast('Sem internet. Abrindo o Wi-Fi para conectar (roteador do celular).', 'warn', 6000);
+    nb.openInternet();
+  }, 4000));
+
+  // Saudação ao abrir o Bolt: cumprimenta, pergunta o destino e já escuta a resposta.
+  // Uma vez por abertura (no máximo a cada 20 min), respeitando o "silêncio" das falas automáticas.
+  let lastGreet = 0;
+  const greet = () => {
+    if (!settings.get('assistant.greetOnOpen', true) || !assistant.enabled || document.hidden) return;
+    if (Date.now() - lastGreet < 20 * 60000) return;
+    lastGreet = Date.now();
+    const hr = new Date().getHours();
+    const hello = hr >= 5 && hr < 12 ? 'Bom dia' : hr >= 12 && hr < 18 ? 'Boa tarde' : 'Boa noite';
+    const who = String(assistant.driver || '').trim();
+    const ask = ['Para onde vamos hoje?', 'Qual é o destino de hoje?', 'O que você tem em mente hoje?'][Math.floor(Math.random() * 3)];
+    const willTalk = assistant.autoSpeechAllowed('summary') && settings.get('assistant.voiceEnabled', true);
+    assistant.say(`${hello}${who ? ', ' + who : ''}! Bolt ativado. ${ask}`, { kind: 'summary' });
+    if (!willTalk || voice.convo) return;
+    // terminou de falar: abre o microfone uma vez para ouvir a resposta
+    const t0 = Date.now();
+    const wait = () => {
+      if (Date.now() - t0 > 20000 || voice.listening) return;
+      if (voice.busySpeaking) { setTimeout(wait, 400); return; }
+      setTimeout(() => { try { if (!voice.listening && !voice.busySpeaking) voice.startListening({ mode: 'tap' }); } catch { /* ignora */ } }, 700);
+    };
+    setTimeout(wait, 1500);
+  };
+  setTimeout(greet, 5000);
+  window.addEventListener('bolt:opened', () => setTimeout(greet, 1500));
+
   // Simulação/Laboratório saiu do app: se estava ligada de antes, desliga.
   try { if (engine.source === 'simulation') ds.stopSimulation(); } catch { /* ignora */ }
 

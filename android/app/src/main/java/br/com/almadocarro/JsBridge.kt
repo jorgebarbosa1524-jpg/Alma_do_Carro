@@ -77,6 +77,22 @@ class JsBridge {
     @JavascriptInterface fun aaEnabled(): Boolean = Edition.aaEnabled()
     @JavascriptInterface fun setAaEnabled(on: Boolean) = Edition.setAaEnabled(on)
 
+    /** "Abrir o Bolt quando a central ligar" (só Jeep e EcoSport). */
+    @JavascriptInterface fun autoOpen(): Boolean = Edition.autoOpen()
+    @JavascriptInterface fun setAutoOpen(on: Boolean) = Edition.setAutoOpen(on)
+    @JavascriptInterface fun canAutoOpen(): Boolean = Edition.canAutoOpen()
+    /** Abre a tela da permissão "Exibir sobre outros apps" do Bolt. */
+    @JavascriptInterface fun askOverlay() {
+        Alma.main.post {
+            try {
+                (Alma.activity ?: Alma.app).startActivity(
+                    android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + Alma.app.packageName))
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            } catch (_: Throwable) { }
+        }
+    }
+
     /** Abre a tela de internet (Wi-Fi) do aparelho. */
     @JavascriptInterface fun openInternet() {
         Alma.main.post {

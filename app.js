@@ -742,7 +742,7 @@ async function boot() {
   };
 
   /* ---------- modo espera: protetor de tela com a cara do Bolt ---------- */
-  const standby = new StandbyMode({ assistant, voice, alerts, settings, openAlerts: () => openAlertsPanel(ctx), go: (route) => { standby.exit(); ctx.navigate(route); } });
+  const standby = new StandbyMode({ assistant, voice, alerts, settings, openAlerts: () => openAlertsPanel(ctx), go: (route) => { standby.exit(); ctx.navigate(route); }, isBusy: () => !!navSvc.route });
   ctx.standby = standby;
   standby.start();
   assistant.on('command', ({ name }) => {

@@ -21,7 +21,7 @@ window.__ALMA_PROFILE__ = {
       tankL: 45,
       redlineRpm: 6000,
       systemVoltage: 12,
-      limits: { coolantWarn: 105, coolantCrit: 112, intakeWarn: 65 },
+      limits: { coolantWarn: 107, coolantCrit: 112, intakeWarn: 65 },
     },
     appearance: { silhouette: 'suv', color: '#B9C2CC' },
     notes: 'Motor Zetec RoCam 1.6 8V: 105 cv (gasolina) / 111 cv (etanol) a 5500 rpm, torque máximo a 4250 rpm. Tanque de 45 L.',

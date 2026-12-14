@@ -19,9 +19,9 @@ const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-r
 
 export class StandbyMode extends Emitter {
   /** @param {{assistant:any, voice:any, alerts:any, settings:any, openAlerts?:()=>void}} deps */
-  constructor({ assistant, voice, alerts, settings, openAlerts = () => {}, go = null }) {
+  constructor({ assistant, voice, alerts, settings, openAlerts = () => {}, go = null, isBusy = () => false }) {
     super();
-    Object.assign(this, { assistant, voice, alerts, settings, openAlerts, go });
+    Object.assign(this, { assistant, voice, alerts, settings, openAlerts, go, isBusy });
     this.active = false;
     this.root = null;
     this.lastActivity = Date.now();
@@ -37,6 +37,8 @@ export class StandbyMode extends Emitter {
   start() {
     const touch = () => { if (!this.active) this.lastActivity = Date.now(); };
     for (const e of ['pointerdown', 'keydown', 'wheel']) document.addEventListener(e, touch, { capture: true, passive: true });
+    // conversar com o Bolt também é usar o app
+    try { this.assistant.on?.('messages', touch); } catch { /* ignora */ }
     this.monitor = setInterval(() => this.#checkIdle(), 5000);
   }
 
@@ -48,6 +50,7 @@ export class StandbyMode extends Emitter {
   #checkIdle() {
     const ms = this.#autoMs();
     if (!ms || this.active || document.hidden || !this.assistant.enabled) return;
+    if (this.isBusy()) { this.lastActivity = Date.now(); return; } // com rota ativa, o mapa fica na tela
     if (Date.now() - this.lastActivity < ms) return;
     const ae = document.activeElement;
     if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return; // não interrompe quem está digitando

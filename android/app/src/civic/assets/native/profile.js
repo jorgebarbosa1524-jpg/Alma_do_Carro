@@ -21,7 +21,7 @@ window.__ALMA_PROFILE__ = {
       tankL: 50,
       redlineRpm: 6800,
       systemVoltage: 12,
-      limits: { coolantWarn: 105, coolantCrit: 112, intakeWarn: 65 },
+      limits: { coolantWarn: 103, coolantCrit: 110, intakeWarn: 65 },
     },
     appearance: { silhouette: 'sedan', color: '#A8A096' },
     notes: 'Civic G8 (8ª geração) 1.8 i-VTEC Flex, cerca de 140 cv. Prata champanhe, capô preto, aerofólio e rodas grafite.',

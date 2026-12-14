@@ -48,12 +48,28 @@ export const TRANSMISSIONS = Object.freeze({ manual: 'Manual', automatic: 'Autom
  * Limites iniciais SUGERIDOS ao cadastrar um veículo (por combustível/aspiração).
  * São apenas pontos de partida: o usuário deve ajustá-los conforme o manual do veículo.
  */
-export function suggestedLimits({ fuelType = 'gasoline', aspiration = 'natural' } = {}) {
+/**
+ * Temperatura do motor por modelo (°C). "Atenção" fica acima do ponto em que a ventoinha liga
+ * na 2ª velocidade (para não avisar no funcionamento normal) e "crítico" perto do superaquecimento.
+ * Referências: Renegade 1.8 E.torQ — ventoinha 97–99 °C (1ª) e 104–106 °C (2ª);
+ * Civic 1.8 R18 — válvula abre ~80 °C, ventoinha 91–97 °C; EcoSport 1.6 Rocam — válvula ~90 °C;
+ * Saveiro 1.6 MSI (EA211) — arrefecimento de duplo circuito, trabalha mais quente.
+ * O motorista pode trocar na Garagem (limites do veículo).
+ */
+const COOLANT_BY_MODEL = [
+  { re: /renegade/i, warn: 108, crit: 114 },
+  { re: /civic/i, warn: 103, crit: 110 },
+  { re: /ecosport/i, warn: 107, crit: 112 },
+  { re: /saveiro/i, warn: 108, crit: 113 },
+];
+
+export function suggestedLimits({ fuelType = 'gasoline', aspiration = 'natural', model = '', make = '' } = {}) {
   const diesel = fuelType === 'diesel';
+  const m = COOLANT_BY_MODEL.find((x) => x.re.test(`${make} ${model}`));
   return {
     redlineRpm: diesel ? 4500 : aspiration === 'turbo' ? 6200 : 6500,
-    coolantWarn: 105,
-    coolantCrit: 112,
+    coolantWarn: m?.warn ?? 105,
+    coolantCrit: m?.crit ?? 112,
     intakeWarn: aspiration === 'turbo' ? 70 : 65,
   };
 }
@@ -83,7 +99,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     // falas automáticas: normal | moderado | alertas | silencio (moderado = só o que importa)
     autoSpeech: 'moderado',
   },
-  standby: { autoMinutes: 3 },
+  standby: { autoMinutes: 5, openOnStart: false },
   ai: {
     geminiKey: '',
     geminiModel: '',

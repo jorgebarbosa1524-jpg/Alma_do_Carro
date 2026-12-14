@@ -9,9 +9,12 @@ import { Emitter } from './events.js';
 export function resolveLimits(vehicle) {
   const tech = vehicle?.tech || {};
   const base = suggestedLimits(tech);
+  const own = { ...(tech.limits || {}) };
+  // 105/112 era o valor de fábrica gravado nos perfis antigos: vale o limite do modelo
+  if (Number(own.coolantWarn) === 105 && Number(own.coolantCrit) === 112) { delete own.coolantWarn; delete own.coolantCrit; }
   return {
     ...base,
-    ...Object.fromEntries(Object.entries(tech.limits || {}).filter(([, v]) => v != null && Number.isFinite(Number(v)))),
+    ...Object.fromEntries(Object.entries(own).filter(([, v]) => v != null && Number.isFinite(Number(v)))),
     redlineRpm: tech.redlineRpm || tech.limits?.redlineRpm || base.redlineRpm,
     voltageScale: Number(tech.systemVoltage) === 24 ? 2 : 1,
   };
@@ -134,7 +137,7 @@ export class AlertEngine extends Emitter {
       const coolant = e.value('coolantTemp');
       if (coolant != null && coolant >= lim.coolantWarn) {
         const crit = coolant >= lim.coolantCrit;
-        add({ key: 'coolant', level: crit ? 'critical' : 'attention', title: crit ? 'Superaquecimento do motor' : 'Temperatura do motor elevada', message: `Líquido de arrefecimento em ${fmt('coolantTemp', coolant)} (limite deste veículo: atenção ${lim.coolantWarn} °C, crítico ${lim.coolantCrit} °C).`, paramId: 'coolantTemp', value: coolant, holdMs: 1500 });
+        add({ key: 'coolant', level: crit ? 'critical' : 'attention', title: crit ? 'Superaquecimento do motor' : 'Temperatura do motor elevada', message: `Líquido de arrefecimento em ${fmt('coolantTemp', coolant)} (limite deste veículo: atenção ${lim.coolantWarn} °C, crítico ${lim.coolantCrit} °C).`, paramId: 'coolantTemp', value: coolant, holdMs: crit ? 3000 : 8000 });
       }
       const rpm = e.value('rpm');
       if (rpm != null && rpm >= lim.redlineRpm) {

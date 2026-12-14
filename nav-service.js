@@ -8,6 +8,11 @@
  */
 import { Emitter } from './events.js';
 
+/** Lugares pessoais: só valem se o motorista salvou um favorito com esse nome. */
+const PERSONAL_RE = /^(o |a |pro |pra |para o |para a |ao |à |meu |minha )?(trabalho|servi[cç]o|empresa|escrit[oó]rio|casa|minha casa|lar|academia|faculdade|escola|col[eé]gio|firma)$/i;
+/** Destino por voz mais longe que isso pede confirmação no mapa. */
+const FAR_KM = 150;
+
 const PHOTON = 'https://photon.komoot.io/api/';
 const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
 const ROUTERS = [
@@ -379,9 +384,20 @@ export class NavService extends Emitter {
       await this.routeTo(dest);
       return dest;
     }
+    // "Trabalho", "casa"… são lugares do motorista: sem favorito salvo, buscar a palavra no mapa
+    // acha qualquer lugar com esse nome (foi uma rota de 471 km para "trabalho").
+    if (PERSONAL_RE.test(String(text || '').trim())) {
+      throw new Error(`Ainda não tenho "${String(text).trim()}" salvo. Abra o mapa, procure o endereço e toque na estrela para salvar com esse nome.`);
+    }
     const list = await this.search(text);
     if (!list.length) throw new Error(`Não encontrei "${text}" no mapa.`);
     const dest = list[0];
+    // O mais perto com esse nome está longe demais? Não sai traçando: pede para escolher no mapa.
+    const here = this.pos;
+    if (here && isFinite(dest.lat)) {
+      const km = dist([here.lat, here.lon], [dest.lat, dest.lon]) / 1000;
+      if (km > FAR_KM) throw new Error(`O lugar mais perto com o nome "${String(text).trim()}" que achei fica a ${Math.round(km)} quilômetros${dest.sub ? ', em ' + String(dest.sub).split(' · ').slice(-2).join(', ') : ''}. Se for isso mesmo, escolha no mapa.`);
+    }
     await this.routeTo(dest);
     return dest;
   }

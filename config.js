@@ -99,7 +99,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     // falas automáticas: normal | moderado | alertas | silencio (moderado = só o que importa)
     autoSpeech: 'moderado',
   },
-  standby: { autoMinutes: 5, openOnStart: false },
+  standby: { autoMinutes: 15, openOnStart: false },
   ai: {
     geminiKey: '',
     geminiModel: '',

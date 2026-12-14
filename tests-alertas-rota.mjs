@@ -44,7 +44,7 @@ await nav.goTo('trabalho');
 ok(routed && routed.title === 'Trabalho', 'com favorito "Trabalho" salvo: vai direto para ele');
 
 // 3) abre no painel e entra em espera depois de 5 min
-ok(DEFAULT_SETTINGS.standby.openOnStart === false && DEFAULT_SETTINGS.standby.autoMinutes === 5, 'padrão: abre no painel e espera após 5 min');
+ok(DEFAULT_SETTINGS.standby.openOnStart === false && DEFAULT_SETTINGS.standby.autoMinutes === 15, 'padrão: abre no painel e espera após 15 min');
 const shim = readFileSync('android/app/src/main/assets/native/alma-android.js', 'utf8');
 ok(shim.includes("get('standby.openOnStart', false)"), 'app Android: só abre na tela de espera se o motorista ligar');
 

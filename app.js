@@ -630,8 +630,8 @@ async function boot() {
   const findApp = (rx) => { try { return (window.BoltNative?.media?.apps() || []).find((a) => rx.test(`${a.label} ${a.pkg}`)); } catch { return null; } };
   assistant.toolbox = [
     {
-      name: 'navegar_para', description: 'Traça rota até um destino. app="bolt" usa o mapa do próprio Bolt (curvas faladas); app="waze" abre o Waze já navegando (trânsito ao vivo e alertas da comunidade). Aceita favoritos salvos como "casa" ou "trabalho".',
-      input_schema: { type: 'object', properties: { destino: { type: 'string', description: 'Endereço, lugar ou nome do favorito' }, app: { type: 'string', enum: ['bolt', 'waze'] } }, required: ['destino'] },
+      name: 'navegar_para', description: 'Traça rota até um destino. app="bolt" usa o mapa do próprio Bolt (curvas faladas); app="waze" abre o Waze já navegando (trânsito ao vivo e alertas da comunidade). Aceita favoritos salvos como "casa" ou "trabalho". Endereço incompleto ou mal entendido pela voz: corrija para o nome provável da rua/lugar, escreva o tipo de via por extenso (Avenida, Rua) e acrescente a cidade se souber; o número da casa é opcional. Se não achar, tente buscar_lugar com outra forma do nome antes de dizer que não encontrou.',
+      input_schema: { type: 'object', properties: { destino: { type: 'string', description: 'Endereço completo e corrigido (ex.: "Avenida Frei Rui Guido Depiné, 1115, Jundiaí"), lugar ou nome do favorito' }, app: { type: 'string', enum: ['bolt', 'waze'] } }, required: ['destino'] },
       run: async ({ destino, app = 'bolt' }) => say1(await assistant.navigate({ kind: 'go', dest: String(destino), app })),
     },
     { name: 'cancelar_rota', description: 'Encerra a rota ativa no mapa do Bolt.', input_schema: { type: 'object', properties: {} }, run: () => (navSvc.cancel({ silent: true }) ? 'Rota cancelada.' : 'Não havia rota ativa.') },

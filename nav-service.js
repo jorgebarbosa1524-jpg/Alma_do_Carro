@@ -8,6 +8,42 @@
  */
 import { Emitter } from './events.js';
 
+const ABBR = [
+  [/\b(av|avd|aven)\.?(?=\s)/i, 'Avenida'], [/\br\.(?=\s)/i, 'Rua'], [/\bal\.?(?=\s)/i, 'Alameda'],
+  [/\b(p[çc]a|pr)\.?(?=\s)/i, 'Praça'], [/\brod\.?(?=\s)/i, 'Rodovia'], [/\best\.?(?=\s)/i, 'Estrada'],
+  [/\btrav?\.?(?=\s)/i, 'Travessa'], [/\bdr\.?(?=\s)/i, 'Doutor'], [/\bprof\.?(?=\s)/i, 'Professor'],
+  [/\bsta?\.?(?=\s)/i, (m) => (/sta/i.test(m) ? 'Santa' : 'Santo')], [/\bvl\.?(?=\s)/i, 'Vila'], [/\bjd\.?(?=\s)/i, 'Jardim'],
+];
+
+/** Variações de busca de um endereço, da mais completa para a mais simples (sem repetir). */
+export function searchVariants(q) {
+  const out = [];
+  const add = (text, extra = {}) => {
+    const t = String(text || '').replace(/\s+/g, ' ').replace(/\s+,/g, ',').replace(/,\s*,/g, ',').replace(/^[,\s]+|[,\s]+$/g, '').trim();
+    if (t && !out.some((x) => x.q.toLowerCase() === t.toLowerCase())) out.push({ q: t, ...extra });
+  };
+  const raw = String(q || '').trim();
+  let full = raw;
+  for (const [re, rep] of ABBR) full = full.replace(re, rep);
+  // número da casa: "…, 1115", "… 1115", "… nº 1115" (fica fora do nome da rua)
+  // o número da casa é o que vem no fim ou logo antes de ", cidade"/" - bairro" (não o "7" de "Rua 7 de Setembro")
+  const m = full.match(/^(.*\S)(?:,\s*|\s+)(?:n[ºo°]?\.?\s*)?(\d{1,5}[a-z]?)(?=\s*$|\s*,|\s+-|\s*-\s)(.*)$/i);
+  let number = m ? m[2] : '';
+  let street = m ? (m[1].replace(/\s+(n[ºo°]?|n[uú]mero)\.?$/i, '') + (m[3] ? ' ' + m[3].replace(/^[\s,-]+/, ', ') : '')) : '';
+  if (!m) {
+    // "Avenida X 1115 Jundiaí": número no meio, sem vírgula (só com 3+ palavras antes, para não mexer em "Rua 7 de Setembro")
+    const k = full.match(/^((?:\S+\s+){2,}\S*[a-zà-ú]\S*)\s+(?:n[ºo°]?\.?\s*)?(\d{1,5}[a-z]?)\s+([a-zà-ú].*)$/i);
+    if (k) { number = k[2]; street = `${k[1]}, ${k[3]}`; }
+  }
+  add(raw);
+  add(full);
+  if (street && /[a-zà-ú]{3}/i.test(street)) add(street, { noNumber: true, number });
+  // último recurso: sem "Avenida/Rua…" (o mapa às vezes cadastra com outro tipo de via)
+  const base = (street || full).replace(/^(avenida|rua|alameda|travessa|estrada|rodovia|praça)\s+/i, '');
+  if (base !== (street || full) && base.split(/\s+/).length >= 2) add(base, { noNumber: !!number, number });
+  return out;
+}
+
 /** Lugares pessoais: só valem se o motorista salvou um favorito com esse nome. */
 const PERSONAL_RE = /^(o |a |pro |pra |para o |para a |ao |à |meu |minha )?(trabalho|servi[cç]o|empresa|escrit[oó]rio|casa|minha casa|lar|academia|faculdade|escola|col[eé]gio|firma)$/i;
 /** Destino por voz mais longe que isso pede confirmação no mapa. */
@@ -250,9 +286,31 @@ export class NavService extends Emitter {
   }
 
   /* ---------- busca de endereço ---------- */
+  /**
+   * Busca em etapas, porque os mapas gratuitos (Photon/OpenStreetMap) costumam não achar nada quando o
+   * endereço vem abreviado ("Av.") ou com um número de casa que não está cadastrado:
+   *   1) como foi digitado/falado  2) abreviações por extenso  3) só a rua, sem o número.
+   * Achando só a rua, o resultado diz que o número é aproximado.
+   */
   async search(q, { limit = 6 } = {}) {
     q = String(q || '').trim();
     if (!q) return [];
+    const tries = searchVariants(q);
+    let lastErr = null;
+    for (const t of tries) {
+      try {
+        const out = await this.#searchOnce(t.q, limit);
+        if (out.length) {
+          if (t.noNumber && t.number) return out.map((x) => ({ ...x, sub: [x.sub, `nº ${t.number} aproximado`].filter(Boolean).join(' · '), approx: true }));
+          return out;
+        }
+      } catch (e) { lastErr = e; }
+    }
+    if (lastErr && !tries.length) throw lastErr;
+    return [];
+  }
+
+  async #searchOnce(q, limit) {
     const near = this.pos;
     try {
       const u = new URL(PHOTON);

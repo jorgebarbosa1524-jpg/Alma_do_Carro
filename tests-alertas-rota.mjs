@@ -48,5 +48,24 @@ ok(DEFAULT_SETTINGS.standby.openOnStart === false && DEFAULT_SETTINGS.standby.au
 const shim = readFileSync('android/app/src/main/assets/native/alma-android.js', 'utf8');
 ok(shim.includes("get('standby.openOnStart', false)"), 'app Android: só abre na tela de espera se o motorista ligar');
 
+// 4) endereço com número que o mapa não conhece: acha a rua e avisa que o número é aproximado
+{
+  const asked = [];
+  const nav2 = new NavService({
+    getSetting: (p, d) => d, setSetting: () => {}, speak: () => {},
+    fetchFn: async (url) => {
+      const q = new URL(url).searchParams.get('q');
+      asked.push(q);
+      const hit = q === 'Avenida Frei Rui Guido Depine';
+      if (url.includes('photon')) return { ok: true, json: async () => ({ features: hit ? [{ properties: { name: 'Avenida Frei Rui Guido Depiné', city: 'Jundiaí', state: 'SP' }, geometry: { coordinates: [-46.9, -23.2] } }] : [] }) };
+      return { ok: true, json: async () => [] };
+    },
+  });
+  nav2.pos = { lat: -23.18, lon: -46.88 };
+  const res = await nav2.search('Av. Frei Rui Guido Depine, 1115');
+  ok(res.length === 1 && /1115 aproximado/.test(res[0].sub), 'sem o número no mapa: acha a avenida e avisa "nº 1115 aproximado" (' + (res[0]?.sub || 'nada') + ')');
+  ok(asked.includes('Avenida Frei Rui Guido Depine, 1115'), 'tentou com "Avenida" por extenso antes de tirar o número');
+}
+
 console.log(fails ? `\n${fails} falha(s)` : '\ntodos os testes de alertas e rota passaram');
 process.exit(fails ? 1 : 0);

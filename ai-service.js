@@ -197,7 +197,7 @@ export class AiService extends Emitter {
     ];
     const roundMs = Number(timeoutMs || this.getSetting('ai.timeoutMs', 25000)) || 25000;
     const firstMs = Math.min(12000, roundMs);
-    const stream = this.getSetting('ai.stream', true) !== false;
+    let stream = this.getSetting('ai.stream', true) !== false;
     const actions = [];
     let spokenAny = false;
     const emitText = (t) => { if (!t) return; spokenAny = true; try { onText?.(t); } catch { /* ignora */ } };
@@ -286,6 +286,14 @@ export class AiService extends Emitter {
           continue;
         }
         const text = content.filter((c) => c.type === 'text').map((c) => c.text).join('').trim();
+        // Resposta em pedaços que chegou vazia (visto na central do Jeep: o servidor respondeu, mas
+        // nenhum pedaço foi lido): pede de novo inteira, sem streaming, como antes da versão rápida.
+        if (!text && st.stream && !st.plainRetry) {
+          st.plainRetry = true;
+          stream = false;
+          round--;
+          continue;
+        }
         if (!text) throw new AiError('EMPTY', 'O Claude não retornou resposta.');
         return { text, model: body.model || model, actions, spoken: spokenAny };
       }
@@ -473,7 +481,8 @@ export async function readClaudeStream(stream, onText) {
   for (;;) {
     const { value, done } = await reader.read();
     if (done) break;
-    buf += dec.decode(value, { stream: true });
+    // algumas redes/centrais entregam as linhas com \r\n: sem normalizar, nenhum pedaço era lido
+    buf += dec.decode(value, { stream: true }).replace(/\r/g, '');
     let i;
     while ((i = buf.indexOf('\n\n')) >= 0) {
       const chunk = buf.slice(0, i);

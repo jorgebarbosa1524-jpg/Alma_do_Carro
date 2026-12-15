@@ -500,7 +500,7 @@ export class Assistant extends Emitter {
     try {
       const st = this.ai.lastStats || {};
       const kb = st.bytes ? (st.bytes / 1024).toFixed(1) + ' KB enviados' : '';
-      const parts = [kb, st.server != null ? 'servidor em ' + st.server + ' ms' : '', st.first != null ? '1ª palavra em ' + st.first + ' ms' : '', st.rounds > 1 ? st.rounds + ' rodadas (ferramentas)' : '', st.stream === false ? 'sem streaming' : ''].filter(Boolean).join(', ');
+      const parts = [kb, st.server != null ? 'servidor em ' + st.server + ' ms' : '', st.first != null ? '1ª palavra em ' + st.first + ' ms' : '', st.rounds > 1 ? st.rounds + ' rodadas (ferramentas)' : '', st.plainRetry ? 'repetiu sem streaming' : st.stream === false ? 'sem streaming' : ''].filter(Boolean).join(', ');
       const msg = err ? 'IA falhou (' + (err.code || '?') + '): ' + err.message + (st.detail ? ' [' + st.detail + ']' : '') + (parts ? ' — ' + parts : '') : 'IA: ' + (st.model || '') + ' — ' + parts;
       this.voice.emit?.('diag', msg);
     } catch { /* ignora */ }

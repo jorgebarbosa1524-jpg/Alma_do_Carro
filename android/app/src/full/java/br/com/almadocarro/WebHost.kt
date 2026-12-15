@@ -168,7 +168,7 @@ class WebHost(private val app: Application) {
     }
 
     /** Android Auto desligado (padrão agora): o painel nunca sai da tela do celular/central. */
-    fun aaEnabled(): Boolean = Alma.app.getSharedPreferences("alma", 0).getBoolean("aa_enabled", false)
+    fun aaEnabled(): Boolean = Alma.app.getSharedPreferences("alma", 0).getBoolean("aa_enabled", BuildConfig.FLAVOR == "jeepauto") // versão Auto do Jeep: já vem ligado
 
     /** Traz o painel de volta para a tela do aparelho (larga a tela do carro, se estiver presa). */
     fun releaseCar() {

@@ -265,12 +265,46 @@ class WebHost(private val app: Application) {
             webView.onResume()
             webView.resumeTimers()
             webView.requestFocus()
+            // celular ↔ tela do Android Auto têm densidades diferentes: confere se a página pegou a certa
+            if (target !== hiddenTarget?.root) webView.postDelayed({ checkScale(target, true) }, 800)
         }
         val h = hiddenTarget
         if (h != null && target !== h.root) {
             hiddenTarget = null
             h.release()
         }
+    }
+
+    /**
+     * Ao trocar de tela (celular ↔ Android Auto) o WebView às vezes segue desenhando com a escala da
+     * tela anterior: painel desproporcional no carro e maior que a tela ao voltar para o celular.
+     * Confere a escala que a página enxerga com a da tela atual e, se diferente, recoloca o painel
+     * na tela uma vez (sem recarregar a página, sem mexer no OBD2).
+     */
+    private fun checkScale(target: ViewGroup, retry: Boolean) {
+        if (webView.parent !== target || target.width == 0) return
+        val dens = target.resources.displayMetrics.density
+        val js = "(function(){var v=window.visualViewport;return JSON.stringify({w:innerWidth,dpr:devicePixelRatio,vs:v?v.scale:1})})()"
+        try {
+            webView.evaluateJavascript(js) { raw ->
+                try {
+                    val o = org.json.JSONObject(org.json.JSONArray("[$raw]").getString(0))
+                    val dpr = o.optDouble("dpr", dens.toDouble())
+                    val cssW = o.optDouble("w", 0.0)
+                    val expW = (webView.width) / dens
+                    Log.i(Alma.TAG, "escala: tela ${target.width}x${target.height} densidade $dens | página $o")
+                    val wrong = Math.abs(dpr - dens) > 0.1 || (cssW > 0 && Math.abs(cssW - expW) > 12) || Math.abs(o.optDouble("vs", 1.0) - 1.0) > 0.05
+                    if (wrong && retry && webView.parent === target) {
+                        Log.w(Alma.TAG, "escala divergente: recolocando o painel na tela")
+                        target.removeView(webView)
+                        target.addView(webView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                        webView.onResume()
+                        webView.requestFocus()
+                        webView.postDelayed({ checkScale(target, false) }, 800)
+                    }
+                } catch (_: Throwable) { }
+            }
+        } catch (_: Throwable) { }
     }
 
     private fun ensureHidden(): DisplayTarget {

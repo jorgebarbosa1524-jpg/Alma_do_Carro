@@ -327,7 +327,9 @@ class NativeStt(private val ctx: Context) {
      */
     private val cands = listOf("GQSB", "TTS", "PADRAO", "GQSB_SEM")
     private val sttPrefs = ctx.getSharedPreferences("alma_stt", Context.MODE_PRIVATE)
-    private var cand = sttPrefs.getInt("cand", 0).coerceIn(0, 3)
+    // 2.8.3: começa sempre pelo app Google. A troca feita por erro vale só nesta sessão — gravada,
+    // ela prendia o Bolt no reconhecedor de fábrica da central (só erro de rede).
+    private var cand = 0.also { try { sttPrefs.edit().remove("cand").apply() } catch (_: Throwable) { } }
     private val langTries = HashMap<String, Int>()
     private val clientTries = HashMap<String, Int>()
     private var lastCancelAt = 0L

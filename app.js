@@ -339,6 +339,32 @@ async function boot() {
   // Saudação ao abrir o Bolt: cumprimenta, pergunta o destino e já escuta a resposta.
   // Uma vez por abertura (no máximo a cada 20 min), respeitando o "silêncio" das falas automáticas.
   let lastGreet = 0;
+  // O motor de voz da central demora para "acordar" logo que o app abre: a 1ª frase saía muda
+  // ("erro da fala: sem-som"). Por isso a saudação espera o motor ficar pronto (lista de vozes
+  // carregada), fala, confere se a voz saiu de verdade e, se não saiu, tenta de novo (até 3 vezes).
+  const ttsReady = () => { try { return !window.speechSynthesis || window.speechSynthesis.getVoices().length > 0; } catch { return true; } };
+  const listenAfter = () => {
+    if (voice.convo) return;
+    const t0 = Date.now();
+    const wait = () => {
+      if (Date.now() - t0 > 20000 || voice.listening) return;
+      if (voice.busySpeaking) { setTimeout(wait, 400); return; }
+      setTimeout(() => { try { if (!voice.listening && !voice.busySpeaking) voice.startListening({ mode: 'tap' }); } catch { /* ignora */ } }, 700);
+    };
+    setTimeout(wait, 1500);
+  };
+  const speakGreeting = (line, attempt) => {
+    let started = false;
+    const onSpeak = (on) => { if (on) started = true; };
+    voice.on('speaking', onSpeak);
+    if (attempt === 1) assistant.say(line, { kind: 'summary' });
+    else { voice.emit?.('diag', 'saudação: tentando falar de novo (' + attempt + 'ª vez)'); voice.speak(line, { interrupt: false }); }
+    setTimeout(() => {
+      voice.off('speaking', onSpeak);
+      if (started) { listenAfter(); return; }
+      if (attempt < 3 && !voice.listening) setTimeout(() => speakGreeting(line, attempt + 1), 2500);
+    }, 9000);
+  };
   const greet = () => {
     if (!settings.get('assistant.greetOnOpen', true) || !assistant.enabled || document.hidden) return;
     if (Date.now() - lastGreet < 20 * 60000) return;
@@ -347,17 +373,17 @@ async function boot() {
     const hello = hr >= 5 && hr < 12 ? 'Bom dia' : hr >= 12 && hr < 18 ? 'Boa tarde' : 'Boa noite';
     const who = String(assistant.driver || '').trim();
     const ask = ['Para onde vamos hoje?', 'Qual é o destino de hoje?', 'O que você tem em mente hoje?'][Math.floor(Math.random() * 3)];
+    const line = `${hello}${who ? ', ' + who : ''}! Bolt ativado. ${ask}`;
     const willTalk = assistant.autoSpeechAllowed('summary') && settings.get('assistant.voiceEnabled', true);
-    assistant.say(`${hello}${who ? ', ' + who : ''}! Bolt ativado. ${ask}`, { kind: 'summary' });
-    if (!willTalk || voice.convo) return;
-    // terminou de falar: abre o microfone uma vez para ouvir a resposta
+    if (!willTalk) { assistant.say(line, { kind: 'summary' }); return; }
+    // espera o motor de voz ficar pronto (até 20 s) e mais um respiro antes da 1ª frase
     const t0 = Date.now();
-    const wait = () => {
-      if (Date.now() - t0 > 20000 || voice.listening) return;
-      if (voice.busySpeaking) { setTimeout(wait, 400); return; }
-      setTimeout(() => { try { if (!voice.listening && !voice.busySpeaking) voice.startListening({ mode: 'tap' }); } catch { /* ignora */ } }, 700);
+    const whenReady = () => {
+      if (!ttsReady() && Date.now() - t0 < 20000) { setTimeout(whenReady, 500); return; }
+      voice.emit?.('diag', 'motor de voz pronto em ' + (Date.now() - t0) + ' ms: saudação');
+      setTimeout(() => speakGreeting(line, 1), 1500);
     };
-    setTimeout(wait, 1500);
+    whenReady();
   };
   setTimeout(greet, 5000);
   window.addEventListener('bolt:opened', () => setTimeout(greet, 1500));

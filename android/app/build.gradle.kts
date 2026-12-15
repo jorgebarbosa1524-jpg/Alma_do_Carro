@@ -24,8 +24,8 @@ android {
         applicationId = "br.com.almadocarro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 67
-        versionName = "2.8.6"
+        versionCode = 68
+        versionName = "2.8.7"
     }
 
     signingConfigs {
@@ -54,6 +54,12 @@ android {
             applicationIdSuffix = ".ecosport"
             resValue("string", "app_name", "Alma da EcoSport")
         }
+        // Jeep no celular com Android Auto (instalar com Shizuku + UnknownAuto). A da central segue enxuta.
+        create("jeepauto") {
+            dimension = "carro"
+            applicationIdSuffix = ".auto"
+            resValue("string", "app_name", "Alma do Carro Auto")
+        }
     }
 
     // Três edições:
@@ -61,10 +67,12 @@ android {
     //  - Jeep (Jorge)    = edição enxuta, src/lean + src/renegade: sem Android Auto; Bluetooth clássico e cabo USB.
     //  - EcoSport (Jean) = edição enxuta, src/lean + src/ecosport: sem Android Auto; só Bluetooth clássico.
     sourceSets {
-        getByName("civic") {
-            java.srcDir("src/full/java")
-            res.srcDir("src/full/res")
-            manifest.srcFile("src/full/AndroidManifest.xml")
+        for (ed in listOf("civic", "jeepauto")) {
+            getByName(ed) {
+                java.srcDir("src/full/java")
+                res.srcDir("src/full/res")
+                manifest.srcFile("src/full/AndroidManifest.xml")
+            }
         }
         for (ed in listOf("renegade", "ecosport")) {
             getByName(ed) { java.srcDir("src/lean/java") }
@@ -113,6 +121,10 @@ dependencies {
     add("civicImplementation", "androidx.car.app:app-projected:1.7.0")
     add("civicImplementation", "com.github.mik3y:usb-serial-for-android:3.8.1")
     add("renegadeImplementation", "com.github.mik3y:usb-serial-for-android:3.8.1")
+    // Jeep com Android Auto (celular): igual ao Civic, com o perfil padrão (Jeep)
+    add("jeepautoImplementation", "androidx.car.app:app:1.7.0")
+    add("jeepautoImplementation", "androidx.car.app:app-projected:1.7.0")
+    add("jeepautoImplementation", "com.github.mik3y:usb-serial-for-android:3.8.1")
 }
 
 // Edições enxutas: os transportes OBD2 por Bluetooth LE e Wi-Fi do painel web nem entram no APK

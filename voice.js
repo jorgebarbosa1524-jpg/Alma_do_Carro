@@ -530,14 +530,7 @@ export class VoiceService extends Emitter {
         aborted: '',
         'language-not-supported': '',
       };
-      let message = map[ev.error] ?? `Erro de voz: ${ev.error}`;
-      // Sem internet (ou o reconhecedor sem o português offline): espera cada vez mais antes de
-      // tentar de novo, em vez de apitar sem parar, e avisa uma vez só.
-      if (ev.error === 'network' || ev.error === 'language-not-supported') {
-        this._netFails = (this._netFails || 0) + 1;
-        rec._netFail = true;
-        message = this._netFails === 2 ? 'Estou sem internet para entender a voz. Quando a conexão voltar, eu volto a ouvir.' : '';
-      }
+      const message = map[ev.error] ?? `Erro de voz: ${ev.error}`;
       this.#diag('erro da escuta: ' + ev.error + ' (' + (Date.now() - t0) + ' ms)');
       if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(ev.error)) {
         this.wantListening = false;
@@ -551,15 +544,14 @@ export class VoiceService extends Emitter {
       if (this.paused) return;
       // Conversa ligada mas ninguém fala: depois de algumas voltas em silêncio, desliga sozinho
       // (cada volta do microfone dá um "plim").
-      if (rec._gotResult) this._netFails = 0;
-      if (this.continuous && this.convo && !rec._netFail) {
+      if (this.continuous && this.convo) {
         this._emptyRuns = rec._gotResult ? 0 : (this._emptyRuns || 0) + 1;
         if (this._emptyRuns >= 4) { this.setConvo(false); this.emit('convo-timeout'); return; }
       }
       if (this.continuous && this.wantListening) {
         setTimeout(() => {
           if (this.wantListening && !this.listening) this.#begin();
-        }, Math.max(this.restartDelay || 0, rec._netFail ? Math.min(15000, 1500 * 2 ** Math.min(4, (this._netFails || 1) - 1)) : 600));
+        }, Math.max(this.restartDelay || 0, 600));
       } else this.wantListening = false;
     };
     try {

@@ -414,11 +414,10 @@ class NativeStt(private val ctx: Context) {
         // (que reinicia a cada poucos segundos) isso deixava o Spotify "pausa-toca". Com música
         // tocando e sem conversa em andamento, a escuta pelo nome espera a música parar; para falar
         // com a música tocando, toque no botão do Bolt (isso abre uma conversa e libera a escuta).
-        if (continuous && !Alma.focus.active && !Alma.tts.speakingNow && musicPlaying()) {
-            Alma.js("window.__almaNative&&__almaNative.diag&&__almaNative.diag('escuta pelo nome em espera: o aparelho diz que há mídia tocando')")
-            Alma.main.postDelayed({ ev(id, "end") }, 3000)
-            return
-        }
+        // (Removido em 2.8.1) Antes, com música tocando, a escuta contínua nem abria o microfone —
+        // regra da antiga escuta "sempre pelo nome". Hoje a escuta contínua só existe no modo conversa,
+        // que o motorista liga de propósito: nele o Bolt precisa ouvir mesmo com rádio/música (na central
+        // do Jeep o aparelho diz "mídia tocando" quase sempre e a conversa ficava surda metade do tempo).
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             ev(id, "error", "not-allowed"); ev(id, "end"); return
         }

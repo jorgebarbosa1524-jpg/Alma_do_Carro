@@ -266,7 +266,9 @@ class WebHost(private val app: Application) {
             webView.resumeTimers()
             webView.requestFocus()
             // celular ↔ tela do Android Auto têm densidades diferentes: confere se a página pegou a certa
-            if (target !== hiddenTarget?.root) webView.postDelayed({ checkScale(target, true) }, 800)
+            // 2.9.0: só na volta para o celular. Na tela do Android Auto, recolocar o painel deixava a
+            // tela do carro preta (visto na 2.8.9).
+            if (target === activityContainer) webView.postDelayed({ checkScale(target, true) }, 800)
         }
         val h = hiddenTarget
         if (h != null && target !== h.root) {

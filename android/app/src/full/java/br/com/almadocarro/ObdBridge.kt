@@ -481,11 +481,43 @@ class ObdBridge(private val ctx: Context) {
             val a = adapter!!
             val dev = a.getRemoteDevice(address)
             try { a.cancelDiscovery() } catch (_: Throwable) { }
+            // Adaptadores baratos esquecem o pareamento quando ficam sem energia (tirou do carro) e o
+            // celular perde o pareamento junto. Na conexão automática, sem pareamento, tenta o modo
+            // sem pareamento (RFCOMM "inseguro"), que a maioria dos ELM327 aceita — sem pedir senha.
+            val bonded = dev.bondState == BluetoothDevice.BOND_BONDED
             if (!quick) ensureBonded(dev)
-            else if (dev.bondState != BluetoothDevice.BOND_BONDED) throw IllegalStateException("Adaptador não pareado.")
-            socket = openSocket(dev)
+            // só na versão Auto do Jeep (o Civic segue como estava)
+            socket = if (quick && !bonded && BuildConfig.FLAVOR == "jeepauto") openInsecure(dev)
+            else if (quick && !bonded) throw IllegalStateException("Adaptador não pareado.")
+            else openSocket(dev)
             out = socket.outputStream
             startReader(this, socket.inputStream, "Bluetooth")
+        }
+
+        private fun openInsecure(dev: BluetoothDevice): BluetoothSocket {
+            val attempts = listOf<() -> BluetoothSocket>(
+                { dev.createInsecureRfcommSocketToServiceRecord(SPP_UUID) },
+                { dev.javaClass.getMethod("createInsecureRfcommSocket", Int::class.javaPrimitiveType).invoke(dev, 1) as BluetoothSocket },
+            )
+            var last: Throwable? = null
+            for (make in attempts) {
+                var s: BluetoothSocket? = null
+                try {
+                    s = make()
+                    val sock = s
+                    val dog = Thread {
+                        try { Thread.sleep(7000); try { sock.close() } catch (_: Throwable) { } } catch (_: InterruptedException) { }
+                    }.apply { isDaemon = true; start() }
+                    try { sock.connect() } finally { dog.interrupt() }
+                    if (!sock.isConnected) throw IllegalStateException("tempo esgotado")
+                    return sock
+                } catch (e: Throwable) {
+                    last = e
+                    try { s?.close() } catch (_: Throwable) { }
+                    try { Thread.sleep(350) } catch (_: Throwable) { }
+                }
+            }
+            throw IllegalStateException("Adaptador não pareado e não aceitou conexão sem pareamento: ${last?.message ?: "sem resposta"}")
         }
 
         private fun openSocket(dev: BluetoothDevice): BluetoothSocket {

@@ -257,6 +257,14 @@ export function mountDashboard(root, ctx) {
     h('div', { class: 'ck-metrics' }, tileEls),
     h('div', { class: 'ck-info' }, alertCard, vehicleCard, tripCard, simCard));
   root.append(cockpit);
+  // Atalho "Conectar OBD2" (só nas versões do Jeep): aparece quando o carro não está conectado e abre
+  // a janela de conexão direto, sem passar pelas configurações.
+  let flavor = '';
+  try { flavor = String(window.AlmaAndroid?.flavor?.() || ''); } catch { /* ignora */ }
+  const obdQuick = (flavor === 'renegade' || flavor === 'jeepauto')
+    ? h('button', { type: 'button', class: 'ck-obdquick', hidden: true, on: { click: () => ctx.openObdDialog() } }, ic('obd', 18), h('span', {}, 'Conectar OBD2'))
+    : null;
+  if (obdQuick) cockpit.append(obdQuick);
 
   /* ---------- PAINEL 2 (estilo central): números grandes, carro solto no fundo, atalhos e música embaixo ----------
      Mesmos dados e mesmo carro; só muda a montagem da tela. Escolha em Configurações > Aparência > Painel. */
@@ -352,6 +360,7 @@ export function mountDashboard(root, ctx) {
     setText(connMain, sim ? 'Laboratório' : ls.state === 'ready' ? 'Conectado' : ls.label);
     setText(connSub, sim ? 'dados simulados' : ls.state === 'ready' ? 'OBD2' : ls.state === 'idle' ? 'OBD2' : ls.detail || 'OBD2');
     simTag.hidden = !sim;
+    if (obdQuick) obdQuick.hidden = sim || ['ready', 'connecting', 'initializing', 'reconnecting'].includes(ls.state);
     const online = ctx.connectivity.online;
     netIco.replaceChildren(ic(online ? 'globe' : 'globe-off', 22));
     setText(netTxt, online ? 'Online' : 'Offline');

@@ -77,6 +77,9 @@ class JsBridge {
     @JavascriptInterface fun aaEnabled(): Boolean = Edition.aaEnabled()
     @JavascriptInterface fun setAaEnabled(on: Boolean) = Edition.setAaEnabled(on)
 
+    /** Qual APK é este: renegade, jeepauto, ecosport ou civic. */
+    @JavascriptInterface fun flavor(): String = BuildConfig.FLAVOR
+
     /** "Abrir o Bolt quando a central ligar" (só Jeep e EcoSport). */
     @JavascriptInterface fun autoOpen(): Boolean = Edition.autoOpen()
     @JavascriptInterface fun setAutoOpen(on: Boolean) = Edition.setAutoOpen(on)

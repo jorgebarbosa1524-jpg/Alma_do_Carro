@@ -472,3 +472,9 @@
 .ck-quiet.is-off svg { opacity: .9; }
 .ck-quiet { position: relative; }
 .ck-quiet.is-off::after { content: ""; position: absolute; left: 22%; right: 22%; top: 50%; height: 2.5px; border-radius: 2px; background: var(--warn); transform: rotate(-40deg); }
+
+/* Atalho "Conectar OBD2" (versões do Jeep): pílula flutuante quando o carro não está conectado */
+.cockpit { position: relative; }
+.ck-obdquick { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 6; display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px; border-radius: 999px; border: 1px solid rgba(255, 179, 0, .6); background: rgba(20, 14, 2, .82); color: #ffcf5a; font-weight: 700; font-size: 15px; box-shadow: 0 0 16px rgba(255, 179, 0, .35); cursor: pointer; }
+.ck-obdquick[hidden] { display: none; }
+.ck-obdquick:active { transform: translateX(-50%) scale(.97); }

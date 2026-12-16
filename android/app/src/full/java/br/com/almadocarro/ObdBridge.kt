@@ -142,7 +142,8 @@ class ObdBridge(private val ctx: Context) {
             compareBy<Pair<String, String>>({ if (it.second == last) 0 else if (OBD_NAME.containsMatchIn(it.first)) 1 else 2 })
         )
         val chosen = if (sorted.size > 1 && sorted.first().second != last && !OBD_NAME.containsMatchIn(sorted.first().first)) {
-            askUser(sorted) ?: throw IllegalStateException("Seleção cancelada.")
+            pairAsked = false
+            askUser(sorted) ?: throw IllegalStateException(if (pairAsked) "Pareie o adaptador OBD2 no Bluetooth (senha 1234 ou 0000) e toque em Conectar de novo." else "Seleção cancelada.")
         } else sorted
         val arr = JSONArray()
         chosen.forEach { arr.put(JSONObject().put("name", it.first).put("address", it.second)) }
@@ -154,6 +155,8 @@ class ObdBridge(private val ctx: Context) {
         return "ELM327 Wi-Fi ($hostPort)" to "tcp:$hostPort"
     }
 
+    @Volatile private var pairAsked = false
+
     /** Vários aparelhos e nenhum com cara de OBD: pergunta qual é (se o celular estiver na tela). */
     private fun askUser(options: List<Pair<String, String>>): List<Pair<String, String>>? {
         val act = Alma.activity ?: return options
@@ -161,9 +164,19 @@ class ObdBridge(private val ctx: Context) {
         val latch = CountDownLatch(1)
         Alma.main.post {
             try {
+                // Versão Auto do Jeep: o adaptador some da lista quando perde o pareamento — dá o atalho
+                val pairNew = BuildConfig.FLAVOR == "jeepauto"
+                val labels = options.map { it.first } + (if (pairNew) listOf("+ Meu adaptador não está aqui (parear)") else emptyList())
                 AlertDialog.Builder(act)
                     .setTitle("Qual é o adaptador OBD2?")
-                    .setItems(options.map { it.first }.toTypedArray()) { _, i -> result.set(listOf(options[i])); latch.countDown() }
+                    .setItems(labels.toTypedArray()) { _, i ->
+                        if (i < options.size) result.set(listOf(options[i]))
+                        else {
+                            pairAsked = true
+                            try { act.startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) } catch (_: Throwable) { }
+                        }
+                        latch.countDown()
+                    }
                     .setOnCancelListener { latch.countDown() }
                     .show()
             } catch (_: Throwable) {

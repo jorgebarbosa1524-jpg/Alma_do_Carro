@@ -336,6 +336,29 @@ async function boot() {
     nb.openInternet();
   }, 4000));
 
+  // Jeep: avisa quando o OBD2 conecta (sozinho ou na mão), na tela e por voz — assim o motorista sabe
+  // que os dados do carro estão chegando. Só quando os dados chegam de verdade, uma vez por conexão.
+  {
+    let fl = '';
+    try { fl = String(window.AlmaAndroid?.flavor?.() || ''); } catch { /* ignora */ }
+    if (fl === 'renegade' || fl === 'jeepauto') {
+      let announced = false;
+      obd.on('state', (st) => {
+        if (st.state !== 'ready') { if (st.state === 'idle' || st.state === 'error') announced = false; return; }
+        if (announced) return;
+        const t0 = Date.now();
+        const waitData = () => {
+          if (obd.state !== 'ready' || announced) return;
+          if (!obd.status.lastDataTs || obd.status.lastDataTs < t0 - 1000) { if (Date.now() - t0 < 15000) setTimeout(waitData, 700); return; }
+          announced = true;
+          toast('OBD2 conectado: recebendo os dados do carro.', 'ok', 4000);
+          assistant.say('Pronto, conectei no carro.', { kind: 'important' });
+        };
+        setTimeout(waitData, 700);
+      });
+    }
+  }
+
   // Saudação ao abrir o Bolt: cumprimenta, pergunta o destino e já escuta a resposta.
   // Uma vez por abertura (no máximo a cada 20 min), respeitando o "silêncio" das falas automáticas.
   let lastGreet = 0;

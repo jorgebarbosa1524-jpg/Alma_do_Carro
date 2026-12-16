@@ -162,9 +162,11 @@ class WebHost(private val app: Application) {
      * A multimídia informa uma densidade alta para o tamanho da tela, e o painel ficava enorme
      * (escondendo menus e configurações). Desenha o painel com pelo menos ~1100 px de largura.
      */
+    private var carDpiUsed = 160
+
     private fun carDpi(width: Int, dpi: Int): Int {
         val fit = (width * 160f / 1100f).toInt()
-        return minOf(dpi.coerceAtLeast(80), fit).coerceIn(80, 480)
+        return minOf(dpi.coerceAtLeast(80), fit).coerceIn(80, 480).also { carDpiUsed = it }
     }
 
     /** Android Auto desligado (padrão agora): o painel nunca sai da tela do celular/central. */
@@ -284,21 +286,19 @@ class WebHost(private val app: Application) {
         }
         if (BuildConfig.FLAVOR == "jeepauto") {
             val onCar = carTarget != null && target === carTarget?.root
-            eval("window.__almaNative&&__almaNative.carMode&&__almaNative.carMode($onCar)")
-            if (onCar) {
-                // 2.9.5: a página às vezes seguia com o tamanho da tela do celular em pé (botões em coluna,
-                // tudo esticado). Sem recolocar o painel (isso deixava a tela preta): só pede para o
-                // WebView medir de novo a tela do carro e avisa a página que o tamanho mudou.
-                for (ms in longArrayOf(700, 2500, 5000)) webView.postDelayed({
-                    val t = carTarget ?: return@postDelayed
-                    if (webView.parent !== t.root) return@postDelayed
-                    webView.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                    webView.requestLayout()
-                    webView.invalidate()
-                    eval("window.__almaNative&&__almaNative.carMode&&__almaNative.carMode(true);window.dispatchEvent(new Event('resize'))")
-                    Log.i(Alma.TAG, "tela do carro: ${t.width}x${t.height}, painel ${webView.width}x${webView.height}")
-                }, ms)
-            }
+            // 2.9.6: o WebView guarda a escala da tela do celular (não muda ao ir para a multimídia):
+            // a página saía grande demais e cortada. Na multimídia, a página passa a ter uma largura
+            // fixa (como o celular deitado) e é encolhida para caber na tela do carro.
+            webView.settings.useWideViewPort = onCar
+            if (!onCar) eval("window.__almaNative&&__almaNative.carMode&&__almaNative.carMode(false)")
+            else for (ms in longArrayOf(300, 1500, 4000)) webView.postDelayed({
+                val t = carTarget ?: return@postDelayed
+                if (webView.parent !== t.root) return@postDelayed
+                val pxW = webView.width.takeIf { it > 0 } ?: t.width
+                val cssW = (pxW * 160f / carDpiUsed.coerceAtLeast(80)).toInt().coerceIn(640, 1000)
+                eval("window.__almaNative&&__almaNative.carMode&&__almaNative.carMode(true,$pxW,$cssW)")
+                Log.i(Alma.TAG, "tela do carro: ${t.width}x${t.height}, painel ${webView.width}x${webView.height}, largura $cssW")
+            }, ms)
         }
         val h = hiddenTarget
         if (h != null && target !== h.root) {

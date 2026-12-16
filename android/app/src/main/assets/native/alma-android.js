@@ -312,11 +312,23 @@
   /* ============================ painel ↔ Android Auto ============================ */
   // Jeep Auto (2.9.4): painel na tela do Android Auto. Lá as transições de opacidade às vezes
   // param no meio e a tela de espera ficava transparente, encavalada por cima do painel.
-  N.carMode = function (on) {
+  var vpOrig = null;
+  N.carMode = function (on, pxW, cssW) {
     try {
       document.documentElement.classList.toggle('alma-car', !!on);
       var sb = app && app.standby;
       if (on && sb && sb.active && sb.root) sb.root.classList.add('is-on');
+      // 2.9.6: largura fixa na multimídia (a escala do WebView fica presa na do celular)
+      var m = document.querySelector('meta[name=viewport]');
+      if (m) {
+        if (vpOrig === null) vpOrig = m.getAttribute('content');
+        var c = vpOrig;
+        if (on && pxW > 0 && cssW > 0) {
+          var s = Math.round((pxW / (window.devicePixelRatio || 1)) / cssW * 1000) / 1000;
+          c = 'width=' + cssW + ', initial-scale=' + s + ', minimum-scale=' + s + ', maximum-scale=' + s + ', user-scalable=no, viewport-fit=cover';
+        }
+        if (m.getAttribute('content') !== c) { m.setAttribute('content', c); setTimeout(function () { window.dispatchEvent(new Event('resize')); }, 50); }
+      }
     } catch (e) { /* ignora */ }
   };
   N.scroll = function (x, y, dx, dy) {

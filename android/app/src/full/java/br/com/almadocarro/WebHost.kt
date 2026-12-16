@@ -295,7 +295,7 @@ class WebHost(private val app: Application) {
                 val t = carTarget ?: return@postDelayed
                 if (webView.parent !== t.root) return@postDelayed
                 val pxW = webView.width.takeIf { it > 0 } ?: t.width
-                val cssW = (pxW * 160f / carDpiUsed.coerceAtLeast(80)).toInt().coerceIn(640, 1000)
+                val cssW = (pxW * 160f / carDpiUsed.coerceAtLeast(80)).toInt().coerceIn(640, 900)
                 eval("window.__almaNative&&__almaNative.carMode&&__almaNative.carMode(true,$pxW,$cssW)")
                 Log.i(Alma.TAG, "tela do carro: ${t.width}x${t.height}, painel ${webView.width}x${webView.height}, largura $cssW")
             }, ms)

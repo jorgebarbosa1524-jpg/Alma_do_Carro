@@ -168,7 +168,18 @@ class WebHost(private val app: Application) {
     }
 
     /** Android Auto desligado (padrão agora): o painel nunca sai da tela do celular/central. */
-    fun aaEnabled(): Boolean = Alma.app.getSharedPreferences("alma", 0).getBoolean("aa_enabled", BuildConfig.FLAVOR == "jeepauto") // versão Auto do Jeep: já vem ligado
+    /** Versão Auto do Jeep: painel trazido para o celular só até esta conexão com o carro terminar. */
+    @Volatile var carPaused = false
+
+    fun aaEnabled(): Boolean {
+        val p = Alma.app.getSharedPreferences("alma", 0)
+        if (BuildConfig.FLAVOR == "jeepauto") {
+            // 2.9.3: desfaz o "desligado" gravado pelo toque antigo no aviso do celular
+            if (!p.getBoolean("aa_reset_293", false)) p.edit().remove("aa_enabled").putBoolean("aa_reset_293", true).apply()
+            return p.getBoolean("aa_enabled", true) && !carPaused
+        }
+        return p.getBoolean("aa_enabled", false)
+    }
 
     /** Traz o painel de volta para a tela do aparelho (larga a tela do carro, se estiver presa). */
     fun releaseCar() {
@@ -182,6 +193,7 @@ class WebHost(private val app: Application) {
     fun setCarSurface(surface: Surface?, width: Int, height: Int, dpi: Int) {
         if (surface != null && !aaEnabled()) { if (carTarget != null) releaseCar(); return }
         if (surface == null || width <= 0 || height <= 0) {
+            carPaused = false // fim da conexão com o carro: na próxima, o painel volta para a tela do carro
             carSurface = null
             val old = carTarget
             carTarget = null

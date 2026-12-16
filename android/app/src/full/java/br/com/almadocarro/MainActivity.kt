@@ -57,7 +57,10 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             setPadding(48, 48, 48, 48)
             setOnClickListener {
-                getSharedPreferences("alma", 0).edit().putBoolean("aa_enabled", false).apply()
+                // Versão Auto do Jeep: traz o painel só até o fim desta conexão com o carro (antes este
+                // toque desligava o Android Auto de vez e toda conexão seguinte ficava com a tela preta).
+                if (BuildConfig.FLAVOR == "jeepauto") Alma.web.carPaused = true
+                else getSharedPreferences("alma", 0).edit().putBoolean("aa_enabled", false).apply()
                 Alma.web.releaseCar()
                 Alma.web.attachActivity(container)
             }

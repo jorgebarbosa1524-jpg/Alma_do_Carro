@@ -313,6 +313,23 @@
   // Jeep Auto (2.9.4): painel na tela do Android Auto. Lá as transições de opacidade às vezes
   // param no meio e a tela de espera ficava transparente, encavalada por cima do painel.
   var vpOrig = null;
+  function fitCar(m, cssW, n) {
+    setTimeout(function () {
+      try {
+        if (!document.documentElement.classList.contains('alma-car')) return;
+        var vv = window.visualViewport;
+        var seen = vv ? vv.width : window.innerWidth;
+        var cur = /initial-scale=([0-9.]+)/.exec(m.getAttribute('content') || '');
+        if (!seen || !cur) return;
+        var r = seen / cssW;
+        if (Math.abs(r - 1) < 0.015) return;
+        var s = Math.round(parseFloat(cur[1]) * r * 1000) / 1000;
+        m.setAttribute('content', 'width=' + cssW + ', initial-scale=' + s + ', minimum-scale=' + s + ', maximum-scale=' + s + ', user-scalable=no, viewport-fit=cover');
+        window.dispatchEvent(new Event('resize'));
+        if (n < 2) fitCar(m, cssW, n + 1);
+      } catch (e) { /* ignora */ }
+    }, 400);
+  }
   N.carMode = function (on, pxW, cssW) {
     try {
       document.documentElement.classList.toggle('alma-car', !!on);
@@ -328,6 +345,9 @@
           c = 'width=' + cssW + ', initial-scale=' + s + ', minimum-scale=' + s + ', maximum-scale=' + s + ', user-scalable=no, viewport-fit=cover';
         }
         if (m.getAttribute('content') !== c) { m.setAttribute('content', c); setTimeout(function () { window.dispatchEvent(new Event('resize')); }, 50); }
+        // 2.9.7: confere o que ficou visível. Se sobrou faixa preta (ou cortou), corrige a escala
+        // pela diferença medida, até 3 vezes.
+        if (on && pxW > 0 && cssW > 0) fitCar(m, cssW, 0);
       }
     } catch (e) { /* ignora */ }
   };

@@ -282,6 +282,11 @@ class WebHost(private val app: Application) {
             // tela do carro preta (visto na 2.8.9).
             if (target === activityContainer) webView.postDelayed({ checkScale(target, true) }, 800)
         }
+        if (BuildConfig.FLAVOR == "jeepauto") {
+            val onCar = carTarget != null && target === carTarget?.root
+            eval("window.__almaNative&&__almaNative.carMode&&__almaNative.carMode($onCar)")
+            if (onCar) webView.postDelayed({ eval("window.__almaNative&&__almaNative.carMode&&__almaNative.carMode(true)") }, 2500)
+        }
         val h = hiddenTarget
         if (h != null && target !== h.root) {
             hiddenTarget = null

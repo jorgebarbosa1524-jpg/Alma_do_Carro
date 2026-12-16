@@ -310,6 +310,15 @@
   };
 
   /* ============================ painel ↔ Android Auto ============================ */
+  // Jeep Auto (2.9.4): painel na tela do Android Auto. Lá as transições de opacidade às vezes
+  // param no meio e a tela de espera ficava transparente, encavalada por cima do painel.
+  N.carMode = function (on) {
+    try {
+      document.documentElement.classList.toggle('alma-car', !!on);
+      var sb = app && app.standby;
+      if (on && sb && sb.active && sb.root) sb.root.classList.add('is-on');
+    } catch (e) { /* ignora */ }
+  };
   N.scroll = function (x, y, dx, dy) {
     var el = document.elementFromPoint(x, y);
     while (el && el !== document.body && el !== document.documentElement) {
@@ -342,6 +351,7 @@
       } else if (name === 'face' && app.standby) {
         // Multimídia: abre direto na tela do Bolt (a mais leve).
         if (!app.standby.active) app.standby.enter();
+        if (document.documentElement.classList.contains('alma-car') && app.standby.root) app.standby.root.classList.add('is-on');
       } else if (name === 'settings') {
         if (app.standby && app.standby.active) app.standby.exit();
         if (app.navigate) app.navigate('settings');

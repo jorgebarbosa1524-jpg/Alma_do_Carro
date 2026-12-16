@@ -103,3 +103,8 @@ html.standby-on, html.standby-on body { overflow: hidden; }
 .sb-dock-btn svg { width: 30px; height: 30px; color: #3EE2FF; }
 @media (max-height: 560px) { .sb-dock { gap: 6px; } .sb-dock-btn { height: 64px; width: 84px; font-size: 12px; } }
 @media (max-aspect-ratio: 1/1) { .sb-dock { top: auto; bottom: 90px; transform: none; flex-direction: row; left: 50%; translate: -50% 0; } .sb-dock-btn { width: 70px; height: 64px; font-size: 11px; } }
+
+/* Jeep Auto na tela do Android Auto: a tela de espera aparece inteira na hora, sem transição
+   (lá a transição parava no meio e o painel aparecia por baixo, tudo encavalado). */
+html.alma-car .standby:not([hidden]):not(.is-leaving) { opacity: 1 !important; transition: none !important; }
+html.alma-car .standby.is-leaving { transition: none !important; }

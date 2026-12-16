@@ -51,7 +51,12 @@ export function mountMap(root, ctx) {
   const mapEl = h('div', { class: 'mapv-map', role: 'application', 'aria-label': 'Mapa' });
   const msg = h('div', { class: 'mapv-msg' }, 'Carregando o mapa…');
 
-  const input = h('input', { type: 'search', class: 'mapv-q', placeholder: 'Para onde vamos? (endereço, lugar, cidade)', enterkeyhint: 'search', autocomplete: 'off' });
+  // Jeep (2.9.8): na tela do Android Auto não existe teclado. Tocar na barra abre o microfone
+  // para ditar o destino, e o que for dito vai direto para a busca do mapa (sem depender da IA).
+  const jeep = (() => { try { return /^(renegade|jeepauto)$/.test(String(window.AlmaAndroid?.flavor?.() || '')); } catch { return false; } })();
+  const onCar = () => document.documentElement.classList.contains('alma-car');
+  const input = h('input', { type: 'search', class: 'mapv-q', placeholder: 'Para onde vamos? (endereço, lugar, cidade)', enterkeyhint: 'search', autocomplete: 'off',
+    on: { focus: () => { if (jeep && onCar()) { input.blur(); dictate(); } } } });
   const results = h('ul', { class: 'mapv-results', hidden: true });
   const micBtn = h('button', { type: 'button', class: 'mapv-ibtn', 'aria-label': 'Falar o destino', title: 'Falar o destino', on: { click: () => talk() } }, ic('mic', 20));
   const goBtn = h('button', { type: 'submit', class: 'mapv-ibtn', 'aria-label': 'Buscar', title: 'Buscar' }, ic('send', 20));
@@ -310,7 +315,46 @@ export function mountMap(root, ctx) {
     }
   }
 
+  function dictate() {
+    if (!voice.sttSupported) return;
+    if (voice.speaking) voice.cancelSpeech();
+    input.value = '';
+    input.placeholder = 'Fale o endereço…';
+    let done = false;
+    const off = voice.on('result', ({ text, final }) => {
+      if (!final || done) return;
+      done = true;
+      off?.();
+      input.placeholder = 'Para onde vamos? (endereço, lugar, cidade)';
+      useSpoken(String(text || ''));
+    });
+    // o Bolt não responde a essa frase: ela é só o endereço
+    assistant.voiceCapture = () => true;
+    setTimeout(() => { if (!done) { done = true; off?.(); assistant.voiceCapture = null; input.placeholder = 'Para onde vamos? (endereço, lugar, cidade)'; } }, 20000);
+    if (voice.convo && voice.listening) return; // conversa ligada: o microfone já está aberto
+    if (voice.listening) voice.stopListening();
+    setTimeout(() => voice.startListening({ mode: 'tap' }), 150);
+  }
+
+  async function useSpoken(raw) {
+    assistant.voiceCapture = null;
+    const t = raw.replace(/^\s*(bolt[,.]?\s*)?/i, '')
+      .replace(/^(me leva|me leve|leva|vamos|vai|ir|quero ir|coloca|coloque|p[oõ]e|bota)\s+(o |a )?(endere[cç]o |rota |caminho |destino )?(de |da |do |para |pra |pro |at[eé] |ao |a |em )?/i, '')
+      .replace(/^(minha |meu |o |a )/i, '').trim();
+    if (!t) return;
+    input.value = t;
+    const saved = nav.findSaved(t);
+    if (saved) { start({ ...saved, title: saved.name || saved.title }); return; }
+    if (/^(casa|trabalho|servi[cç]o|empresa|academia|escola|faculdade)$/i.test(t)) {
+      nav.say(`Ainda não tenho "${t}" salvo. Procure o endereço e toque na estrela para salvar com esse nome.`);
+      return;
+    }
+    await doSearch(t);
+    if (!results.hidden && results.querySelector('.mapv-r')) nav.say('Achei. Toque no destino para ir.');
+  }
+
   function talk() {
+    if (jeep && onCar()) { dictate(); return; }
     if (!voice.sttSupported) return;
     if (voice.speaking) voice.cancelSpeech();
     if (!voice.convo && !voice.listening) voice.startListening({ mode: 'tap' });

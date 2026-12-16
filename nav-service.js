@@ -92,6 +92,10 @@ const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toL
  * Entende pedidos de navegação falados.
  * Devolve { kind: 'go'|'cancel'|'map'|'status', dest?, app?: 'waze'|'bolt' } ou null.
  */
+function jeepEdition() {
+  try { return /^(renegade|jeepauto)$/.test(String(globalThis.AlmaAndroid?.flavor?.() || '')); } catch { return false; }
+}
+
 export function matchNav(text) {
   const t = norm(text);
   if (!t) return null;
@@ -102,6 +106,16 @@ export function matchNav(text) {
   if (m) {
     let dest = m[1].replace(/\b(pelo|no|com o|usando o|usando|com|pelo app do) (waze|ueize|ueis|weize|mapa|gps)\b/g, '').replace(/\b(por favor|agora|ai|pra mim|para mim)\b/g, '').replace(/\s+/g, ' ').trim().replace(/^(a|o|as|os|um|uma) /, '');
     if (dest.length >= 2) return { kind: 'go', dest, app: waze ? 'waze' : 'bolt' };
+  }
+  // Jeep (2.9.8): mais jeitos de pedir rota sem depender da IA ("coloca o endereço de casa",
+  // "vai pra casa", "ir para o trabalho", "volta pra casa").
+  if (jeepEdition()) {
+    const m2 = t.match(/\b(?:coloca|coloque|colocar|poe|bota|bote|botar|marca|marque|marcar|seta|setar|procura|procure)\b(?: (?:o|a|um|uma))? (?:endereco|rota|caminho|destino|navegacao)(?: (?:de|da|do|para|pra|pro|ate|ao|a))? (.+)$/)
+      || t.match(/^(?:(?:eu )?(?:quero )?(?:vai|ir|vou|volta|voltar|voltando|indo|segue|siga|seguir))(?: (?:direto|embora))? (?:para|pra|pro|ate|ao|a|em|pros|pras) (.+)$/);
+    if (m2) {
+      const dest = m2[1].replace(/\b(pelo|no|com o|usando o|usando|com) (waze|ueize|ueis|weize|mapa|gps)\b/g, '').replace(/\b(por favor|agora|ai|pra mim|para mim)\b/g, '').replace(/\s+/g, ' ').trim().replace(/^(a|o|as|os|um|uma) /, '');
+      if (dest.length >= 2) return { kind: 'go', dest, app: waze ? 'waze' : 'bolt' };
+    }
   }
   if (/\b(abre|abrir|abra|mostra|mostrar|mostre|liga|ligar|ver)\b.*\b(mapa|gps|navegacao)\b/.test(t) || /^(mapa|gps)$/.test(t)) return { kind: 'map' };
   if (waze && /\b(abre|abrir|abra|liga|ligar|chama)\b/.test(t)) return { kind: 'map', app: 'waze' };

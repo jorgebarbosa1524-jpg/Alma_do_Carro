@@ -78,7 +78,10 @@ export class Assistant extends Emitter {
     voice.on('listening', (on) => this.#setTransient(on ? 'listening' : this.busy ? 'thinking' : voice.speaking ? 'speaking' : null));
     voice.on('speaking', (on) => this.#setTransient(on ? 'speaking' : this.busy ? 'thinking' : null));
     voice.on('result', ({ text, final }) => {
-      if (final && this.enabled) this.send(text, { via: 'voice' });
+      if (!final || !this.enabled) return;
+      // Jeep (2.9.8): o mapa pegou esta frase para ditar o endereço; o Bolt não responde a ela.
+      if (this.voiceCapture) { this.voiceCapture = null; return; }
+      this.send(text, { via: 'voice' });
     });
   }
 

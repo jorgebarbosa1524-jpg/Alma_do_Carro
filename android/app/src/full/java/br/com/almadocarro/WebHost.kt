@@ -285,7 +285,20 @@ class WebHost(private val app: Application) {
         if (BuildConfig.FLAVOR == "jeepauto") {
             val onCar = carTarget != null && target === carTarget?.root
             eval("window.__almaNative&&__almaNative.carMode&&__almaNative.carMode($onCar)")
-            if (onCar) webView.postDelayed({ eval("window.__almaNative&&__almaNative.carMode&&__almaNative.carMode(true)") }, 2500)
+            if (onCar) {
+                // 2.9.5: a página às vezes seguia com o tamanho da tela do celular em pé (botões em coluna,
+                // tudo esticado). Sem recolocar o painel (isso deixava a tela preta): só pede para o
+                // WebView medir de novo a tela do carro e avisa a página que o tamanho mudou.
+                for (ms in longArrayOf(700, 2500, 5000)) webView.postDelayed({
+                    val t = carTarget ?: return@postDelayed
+                    if (webView.parent !== t.root) return@postDelayed
+                    webView.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    webView.requestLayout()
+                    webView.invalidate()
+                    eval("window.__almaNative&&__almaNative.carMode&&__almaNative.carMode(true);window.dispatchEvent(new Event('resize'))")
+                    Log.i(Alma.TAG, "tela do carro: ${t.width}x${t.height}, painel ${webView.width}x${webView.height}")
+                }, ms)
+            }
         }
         val h = hiddenTarget
         if (h != null && target !== h.root) {

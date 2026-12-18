@@ -79,6 +79,7 @@ class JsBridge {
 
     /** Qual APK é este: renegade, jeepauto, ecosport ou civic. */
     @JavascriptInterface fun flavor(): String = BuildConfig.FLAVOR
+    @JavascriptInterface fun carKeyboard(): Boolean = Edition.carKeyboard()
 
     /** "Abrir o Bolt quando a central ligar" (só Jeep e EcoSport). */
     @JavascriptInterface fun autoOpen(): Boolean = Edition.autoOpen()

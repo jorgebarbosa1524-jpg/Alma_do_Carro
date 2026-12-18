@@ -21,6 +21,8 @@ import androidx.car.app.model.ActionStrip
 import androidx.car.app.model.CarColor
 import androidx.car.app.model.CarIcon
 import androidx.car.app.model.Template
+import androidx.car.app.model.ItemList
+import androidx.car.app.model.SearchTemplate
 import androidx.car.app.navigation.model.NavigationTemplate
 import androidx.car.app.notification.CarAppExtender
 import androidx.car.app.notification.CarPendingIntent
@@ -34,6 +36,7 @@ import androidx.lifecycle.LifecycleOwner
 import br.com.almadocarro.Alma
 import br.com.almadocarro.AlmaService
 import br.com.almadocarro.R
+import br.com.almadocarro.BuildConfig
 
 /**
  * Entrada do Android Auto. Categoria NAVEGAÇÃO: é a única que deixa o app desenhar a própria tela
@@ -78,8 +81,12 @@ class DashboardScreen(carContext: CarContext) : Screen(carContext), SurfaceCallb
 
     init {
         carContext.getCarService(AppManager::class.java).setSurfaceCallback(this)
+        if (BuildConfig.FLAVOR == "jeepauto") br.com.almadocarro.Edition.carKeyboardOpener = {
+            screenManager.push(AddressSearchScreen(carContext))
+        }
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onDestroy(owner: LifecycleOwner) {
+                br.com.almadocarro.Edition.carKeyboardOpener = null
                 try { carContext.getCarService(AppManager::class.java).setSurfaceCallback(null) } catch (_: Throwable) { }
                 Alma.web.setCarSurface(null, 0, 0, 0)
             }
@@ -158,6 +165,27 @@ class DashboardScreen(carContext: CarContext) : Screen(carContext), SurfaceCallb
     override fun onScroll(distanceX: Float, distanceY: Float) {
         Alma.web.carScroll(lastX, lastY, distanceX, distanceY)
     }
+}
+
+/**
+ * Jeep Auto (2.9.9): teclado do próprio Android Auto para o destino do mapa. O texto digitado vai
+ * para a busca do mapa do Bolt. Com o carro andando, o Android Auto esconde o teclado (regra dele).
+ */
+class AddressSearchScreen(carContext: CarContext) : Screen(carContext) {
+    override fun onGetTemplate(): Template =
+        SearchTemplate.Builder(object : SearchTemplate.SearchCallback {
+            override fun onSearchTextChanged(searchText: String) {}
+            override fun onSearchSubmitted(searchText: String) {
+                val q = org.json.JSONObject.quote(searchText.trim())
+                Alma.web.eval("window.__almaNative&&__almaNative.mapQuery&&__almaNative.mapQuery($q)")
+                screenManager.pop()
+            }
+        })
+            .setHeaderAction(Action.BACK)
+            .setSearchHint("Para onde vamos?")
+            .setShowKeyboardByDefault(true)
+            .setItemList(ItemList.Builder().build())
+            .build()
 }
 
 /** Avisos do Bolt que aparecem por cima na multimídia quando outro app (ex.: Spotify) está na tela. */

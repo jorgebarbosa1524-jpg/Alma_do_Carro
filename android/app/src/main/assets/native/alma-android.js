@@ -351,6 +351,10 @@
       }
     } catch (e) { /* ignora */ }
   };
+  // Jeep Auto (2.9.9): texto digitado no teclado do Android Auto vai para a busca do mapa.
+  N.mapQuery = function (q) {
+    try { window.dispatchEvent(new CustomEvent('alma:mapquery', { detail: String(q || '') })); } catch (e) { /* ignora */ }
+  };
   N.scroll = function (x, y, dx, dy) {
     var el = document.elementFromPoint(x, y);
     while (el && el !== document.body && el !== document.documentElement) {

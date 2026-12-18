@@ -56,7 +56,16 @@ export function mountMap(root, ctx) {
   const jeep = (() => { try { return /^(renegade|jeepauto)$/.test(String(window.AlmaAndroid?.flavor?.() || '')); } catch { return false; } })();
   const onCar = () => document.documentElement.classList.contains('alma-car');
   const input = h('input', { type: 'search', class: 'mapv-q', placeholder: 'Para onde vamos? (endereço, lugar, cidade)', enterkeyhint: 'search', autocomplete: 'off',
-    on: { focus: () => { if (jeep && onCar()) { input.blur(); dictate(); } } } });
+    on: { focus: () => { if (jeep && onCar()) { input.blur(); carType(); } } } });
+  // 2.9.9: na multimídia, a barra abre o teclado do Android Auto; sem ele (ou parado demais), ditado.
+  function carType() {
+    let ok = false;
+    try { ok = !!window.AlmaAndroid?.carKeyboard?.(); } catch { ok = false; }
+    if (!ok) dictate();
+  }
+  const onMapQuery = (e) => { const q = String(e.detail || '').trim(); if (q) useSpoken(q); };
+  window.addEventListener('alma:mapquery', onMapQuery);
+  cleanups.push(() => window.removeEventListener('alma:mapquery', onMapQuery));
   const results = h('ul', { class: 'mapv-results', hidden: true });
   const micBtn = h('button', { type: 'button', class: 'mapv-ibtn', 'aria-label': 'Falar o destino', title: 'Falar o destino', on: { click: () => talk() } }, ic('mic', 20));
   const goBtn = h('button', { type: 'submit', class: 'mapv-ibtn', 'aria-label': 'Buscar', title: 'Buscar' }, ic('send', 20));
@@ -315,29 +324,58 @@ export function mountMap(root, ctx) {
     }
   }
 
+  // 2.9.9: o ditado junta as partes. O reconhecedor de voz fecha na primeira pausa (o número da
+  // casa ficava de fora): depois de cada parte o microfone reabre por alguns segundos e o que vier
+  // é somado. Termina quando ninguém fala mais.
   function dictate() {
     if (!voice.sttSupported) return;
     if (voice.speaking) voice.cancelSpeech();
+    const PH = 'Para onde vamos? (endereço, lugar, cidade)';
     input.value = '';
-    input.placeholder = 'Fale o endereço…';
-    let done = false;
-    const off = voice.on('result', ({ text, final }) => {
-      if (!final || done) return;
+    input.placeholder = 'Abrindo o microfone…';
+    const parts = [];
+    let done = false, waitT = null, rounds = 0;
+    const finish = () => {
+      if (done) return;
       done = true;
-      off?.();
-      input.placeholder = 'Para onde vamos? (endereço, lugar, cidade)';
-      useSpoken(String(text || ''));
+      clearTimeout(waitT);
+      offR?.(); offL?.();
+      assistant.voiceCapture = null;
+      input.placeholder = PH;
+      const text = parts.join(' ').replace(/\s+/g, ' ').trim();
+      if (voice.listening && !voice.convo) voice.stopListening();
+      if (text) useSpoken(text);
+    };
+    const listenAgain = () => {
+      if (done) return;
+      assistant.voiceCapture = () => true;
+      if (!voice.listening) voice.startListening({ mode: 'tap' });
+    };
+    const offL = voice.on('listening', (on) => {
+      if (done) return;
+      if (on) input.placeholder = parts.length ? 'Continue… (ou espere para buscar)' : 'Pode falar o endereço';
     });
-    // o Bolt não responde a essa frase: ela é só o endereço
+    const offR = voice.on('result', ({ text, final }) => {
+      if (done) return;
+      if (!final) { input.value = [...parts, String(text || '')].join(' '); return; }
+      const t = String(text || '').trim();
+      if (t) parts.push(t);
+      input.value = parts.join(' ');
+      clearTimeout(waitT);
+      if (++rounds >= 4) { finish(); return; }
+      // reabre para o resto do endereço; sem fala em ~4 s, busca o que já tem
+      setTimeout(listenAgain, 250);
+      waitT = setTimeout(finish, 4500);
+    });
+    // o Bolt não responde a essas frases: elas são só o endereço
     assistant.voiceCapture = () => true;
-    setTimeout(() => { if (!done) { done = true; off?.(); assistant.voiceCapture = null; input.placeholder = 'Para onde vamos? (endereço, lugar, cidade)'; } }, 20000);
+    waitT = setTimeout(finish, 15000);
     if (voice.convo && voice.listening) return; // conversa ligada: o microfone já está aberto
     if (voice.listening) voice.stopListening();
     setTimeout(() => voice.startListening({ mode: 'tap' }), 150);
   }
 
   async function useSpoken(raw) {
-    assistant.voiceCapture = null;
     const t = raw.replace(/^\s*(bolt[,.]?\s*)?/i, '')
       .replace(/^(me leva|me leve|leva|vamos|vai|ir|quero ir|coloca|coloque|p[oõ]e|bota)\s+(o |a )?(endere[cç]o |rota |caminho |destino )?(de |da |do |para |pra |pro |at[eé] |ao |a |em )?/i, '')
       .replace(/^(minha |meu |o |a )/i, '').trim();

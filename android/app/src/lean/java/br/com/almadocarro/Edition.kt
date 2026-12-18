@@ -44,6 +44,7 @@ object Edition {
 
     /** Não há Android Auto nesta edição. */
     fun aaEnabled(): Boolean = false
+    fun carKeyboard(): Boolean = false
     fun setAaEnabled(on: Boolean) {}
 
     /** Encerrar pelo app (menu / comando de voz). */

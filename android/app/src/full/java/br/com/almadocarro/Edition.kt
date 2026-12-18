@@ -94,6 +94,15 @@ object Edition {
     fun canAutoOpen(): Boolean = false
 
     fun aaEnabled(): Boolean = Alma.web.aaEnabled()
+
+    /** Jeep Auto (2.9.9): abre o teclado do próprio Android Auto para digitar o destino do mapa. */
+    @Volatile var carKeyboardOpener: (() -> Unit)? = null
+    fun carKeyboard(): Boolean {
+        if (BuildConfig.FLAVOR != "jeepauto") return false
+        val open = carKeyboardOpener ?: return false
+        Alma.main.post { try { open() } catch (_: Throwable) { } }
+        return true
+    }
     fun setAaEnabled(on: Boolean) {
         Alma.app.getSharedPreferences("alma", 0).edit().putBoolean("aa_enabled", on).apply()
         if (!on) Alma.main.post { Alma.web.releaseCar() }

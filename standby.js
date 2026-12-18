@@ -77,7 +77,14 @@ export class StandbyMode extends Emitter {
     this.alertText = h('strong', {});
     this.alertChip = h('button', { type: 'button', class: 'sb-alert', hidden: true, on: { click: () => { this.exit(); this.openAlerts(); } } }, this.alertIcon, this.alertText);
 
-    this.micBtn = h('button', { type: 'button', class: 'sb-mic', on: { click: () => { this.#toggleMic(); this.#flashMic(); } } });
+    // Jeep Auto (2.9.9): na multimídia o toque rápido às vezes não virava "clique" (só segurando
+    // funcionava). Lá o microfone liga/desliga já no encostar do dedo; o clique seguinte é ignorado.
+    let micDownAt = 0;
+    const micTap = () => { this.#toggleMic(); this.#flashMic(); };
+    this.micBtn = h('button', { type: 'button', class: 'sb-mic', on: {
+      pointerdown: () => { if (document.documentElement.classList.contains('alma-car')) { micDownAt = Date.now(); micTap(); } },
+      click: () => { if (Date.now() - micDownAt < 1500) return; micTap(); },
+    } });
     this.micFlash = h('div', { class: 'sb-micflash', 'aria-live': 'polite' });
     // Música na tela do Jeep: um botão discreto abre o player por cima, sem sair da tela.
     this.player = createMediaPlayer();
